@@ -1,15 +1,1095 @@
-import { Construction } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Package, Plus, UtensilsCrossed, X } from 'lucide-react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { CurrencyInput } from '../components/CurrencyInput';
+import { useToast } from '../components/Toast';
+import { useSession } from '../context/SessionContext';
+import {
+  ActionError,
+  adjustStock,
+  saveCategory,
+  saveMenu,
+  saveStockItem,
+  type ActionErrorCode,
+} from '../db/actions';
+import { db } from '../db/dexie';
+import { roundQty } from '../lib/calculations';
+import { formatQty, formatRupiah, parseQty, qtyToInput } from '../lib/format';
+import type { Category, MenuItem, StockItem } from '../types/models';
 
-/** Halaman kosong sementara. Kelola menu, modal, dan stok dikerjakan di Phase 6. */
+const NO_CATEGORIES: Category[] = [];
+const NO_MENUS: MenuItem[] = [];
+const NO_STOCK: StockItem[] = [];
+const STOCK_UNITS = ['potong', 'ekor', 'kg', 'pcs'];
+
+// Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
+// supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
+const PRIMARY_BASE =
+  'rounded-xl bg-orange-600 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
+const PRIMARY_BUTTON = `min-h-12 w-full px-4 ${PRIMARY_BASE}`;
+const PRIMARY_BUTTON_SMALL = `min-h-11 w-full px-4 ${PRIMARY_BASE}`;
+const SECONDARY_BASE = 'rounded-xl bg-stone-100 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
+const SECONDARY_BUTTON = `min-h-11 px-4 ${SECONDARY_BASE}`;
+const FIELD_BASE =
+  'min-h-12 rounded-xl border border-stone-300 bg-white text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+const FIELD = `w-full px-4 text-base ${FIELD_BASE}`;
+const LABEL = 'block text-sm font-semibold';
+const HINT = 'mt-1 text-sm text-stone-600';
+const CARD_BASE = 'rounded-2xl border border-stone-200 bg-white shadow-xs';
+const CARD = `p-4 ${CARD_BASE}`;
+
+const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
+  NAMA_KOSONG: 'Nama belum diisi.',
+  NOMINAL_TIDAK_VALID: 'Harga atau modal tidak benar. Tambahan potongan tidak boleh membuat harga minus.',
+  PILIHAN_TIDAK_VALID: 'Nama potongan atau sambal ada yang kosong atau kembar.',
+  JUMLAH_TIDAK_VALID: 'Jumlah stok tidak benar. Contoh: 1 atau 2,5',
+  STOK_TIDAK_DITEMUKAN: 'Bahan stok tidak ditemukan.',
+  KATEGORI_TIDAK_DITEMUKAN: 'Pilih kategori dulu.',
+  MENU_TIDAK_DITEMUKAN: 'Menu tidak ditemukan.',
+};
+
+function describeError(error: unknown, fallback: string): string {
+  const message = error instanceof ActionError ? ERROR_MESSAGES[error.code] : undefined;
+  if (!message) console.error(fallback, error);
+  return message ?? fallback;
+}
+
+interface SheetProps {
+  title: string;
+  onClose: () => void;
+  onSubmit?: (event: FormEvent) => void;
+  children: ReactNode;
+}
+
+/** Bottom sheet berisi formulir. */
+function Sheet({ title, onClose, onSubmit, children }: SheetProps) {
+  const titleId = useId();
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit?.(event);
+        }}
+        onClick={(event) => event.stopPropagation()}
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id={titleId} className="text-lg font-bold break-words">
+            {title}
+          </h2>
+          <button
+            type="button"
+            aria-label="Tutup"
+            onClick={onClose}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
+          >
+            <X size={22} aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </form>
+    </div>
+  );
+}
+
+function FormError({ message }: { message: string }) {
+  if (message === '') return null;
+  return (
+    <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+      {message}
+    </p>
+  );
+}
+
+function SheetActions({ isBusy, saveLabel = 'Simpan', onClose }: { isBusy: boolean; saveLabel?: string; onClose: () => void }) {
+  return (
+    <div className="mt-5 grid grid-cols-2 gap-3">
+      <button type="button" onClick={onClose} disabled={isBusy} className={SECONDARY_BUTTON}>
+        Batal
+      </button>
+      <button type="submit" disabled={isBusy} className={PRIMARY_BUTTON_SMALL}>
+        {isBusy ? 'Menyimpan...' : saveLabel}
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tab Menu & Modal
+// ---------------------------------------------------------------------------
+
+interface VariantRow {
+  key: string;
+  name: string;
+  priceDelta: number;
+  hppDelta: number;
+}
+
+interface StockLinkRow {
+  key: string;
+  stockItemId: string;
+  qtyText: string;
+}
+
+interface MenuFormSheetProps {
+  /** null = menu baru. */
+  menu: MenuItem | null;
+  categories: Category[];
+  stockItems: StockItem[];
+  onClose: () => void;
+}
+
+function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetProps) {
+  const { store } = useSession();
+  const { showToast } = useToast();
+  const ids = { name: useId(), category: useId(), direct: useId(), ojol: useId(), hpp: useId(), sambal: useId() };
+
+  const selectableCategories = categories.filter((category) => category.is_active || category.id === menu?.category_id);
+  const [name, setName] = useState(menu?.name ?? '');
+  const [categoryId, setCategoryId] = useState(menu?.category_id ?? selectableCategories[0]?.id ?? '');
+  const [priceDirect, setPriceDirect] = useState(menu?.price_direct ?? 0);
+  const [priceOjol, setPriceOjol] = useState(menu?.price_ojol ?? 0);
+  const [hpp, setHpp] = useState(menu?.hpp ?? 0);
+  const [variants, setVariants] = useState<VariantRow[]>(() =>
+    (menu?.variants ?? []).map((variant) => ({
+      key: crypto.randomUUID(),
+      name: variant.name,
+      priceDelta: variant.price_delta,
+      hppDelta: variant.hpp_delta,
+    })),
+  );
+  const [sambalOptions, setSambalOptions] = useState<string[]>(menu?.sambal_options ?? []);
+  const [sambalDraft, setSambalDraft] = useState('');
+  const [stockLinks, setStockLinks] = useState<StockLinkRow[]>(() =>
+    (menu?.stock_links ?? []).map((link) => ({
+      key: crypto.randomUUID(),
+      stockItemId: link.stock_item_id,
+      qtyText: qtyToInput(link.qty),
+    })),
+  );
+  const [isAvailable, setIsAvailable] = useState(menu?.is_available ?? true);
+  const [error, setError] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+
+  const stockById = new Map(stockItems.map((stock) => [stock.id, stock]));
+  const linkedIds = new Set(stockLinks.map((link) => link.stockItemId));
+  const profitDirect = priceDirect - hpp;
+  const profitOjol = priceOjol - hpp;
+
+  function addSambal() {
+    const option = sambalDraft.trim();
+    if (option === '') return;
+    if (sambalOptions.some((existing) => existing.toLowerCase() === option.toLowerCase())) {
+      setError(`Sambal "${option}" sudah ada.`);
+      return;
+    }
+    setSambalOptions((current) => [...current, option]);
+    setSambalDraft('');
+    setError('');
+  }
+
+  function addStockLink() {
+    const firstFree = stockItems.find((stock) => stock.is_active && !linkedIds.has(stock.id));
+    if (!firstFree) return;
+    setStockLinks((current) => [...current, { key: crypto.randomUUID(), stockItemId: firstFree.id, qtyText: '1' }]);
+  }
+
+  async function handleSubmit() {
+    if (isBusy) return;
+    const parsedLinks = stockLinks.map((link) => ({ stock_item_id: link.stockItemId, qty: parseQty(link.qtyText) }));
+    if (parsedLinks.some((link) => link.qty === null)) {
+      setError(ERROR_MESSAGES.JUMLAH_TIDAK_VALID ?? '');
+      return;
+    }
+    // Sambal yang sudah diketik tapi belum ditekan "Tambah" ikut disimpan.
+    const draft = sambalDraft.trim();
+    const allSambal = draft !== '' ? [...sambalOptions, draft] : sambalOptions;
+
+    setIsBusy(true);
+    setError('');
+    try {
+      const saved = await saveMenu({
+        storeId: store.id,
+        menuId: menu?.id,
+        categoryId,
+        name,
+        priceDirect,
+        priceOjol,
+        hpp,
+        variants: variants.map((row) => ({ name: row.name, price_delta: row.priceDelta, hpp_delta: row.hppDelta })),
+        sambalOptions: allSambal,
+        stockLinks: parsedLinks.map((link) => ({ stock_item_id: link.stock_item_id, qty: link.qty ?? 0 })),
+        isAvailable,
+      });
+      showToast(`Menu "${saved.name}" tersimpan`);
+      onClose();
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menyimpan menu. Coba lagi.'));
+      setIsBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title={menu ? 'Ubah Menu' : 'Tambah Menu'} onClose={onClose} onSubmit={handleSubmit}>
+      <label htmlFor={ids.name} className={`mt-3 ${LABEL}`}>
+        Nama Menu
+      </label>
+      <input
+        id={ids.name}
+        type="text"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        maxLength={60}
+        autoComplete="off"
+        placeholder="Contoh: Ayam Goreng Krispi"
+        className={`mt-1 ${FIELD}`}
+      />
+
+      <label htmlFor={ids.category} className={`mt-4 ${LABEL}`}>
+        Kategori
+      </label>
+      <select id={ids.category} value={categoryId} onChange={(event) => setCategoryId(event.target.value)} className={`mt-1 ${FIELD}`}>
+        {selectableCategories.length === 0 && <option value="">Belum ada kategori</option>}
+        {selectableCategories.map((category) => (
+          <option key={category.id} value={category.id}>
+            {category.name}
+            {category.is_active ? '' : ' (nonaktif)'}
+          </option>
+        ))}
+      </select>
+
+      <label htmlFor={ids.direct} className={`mt-4 ${LABEL}`}>
+        Harga Langsung
+      </label>
+      <div className="mt-1">
+        <CurrencyInput id={ids.direct} value={priceDirect} onChange={setPriceDirect} />
+      </div>
+      <p className={HINT}>Untuk Makan Sini dan Bungkus</p>
+
+      <label htmlFor={ids.ojol} className={`mt-4 ${LABEL}`}>
+        Harga Ojol
+      </label>
+      <div className="mt-1">
+        <CurrencyInput id={ids.ojol} value={priceOjol} onChange={setPriceOjol} />
+      </div>
+      <p className={HINT}>Untuk GoFood, GrabFood, dan ShopeeFood</p>
+
+      <label htmlFor={ids.hpp} className={`mt-4 ${LABEL}`}>
+        Modal per Porsi (HPP)
+      </label>
+      <div className="mt-1">
+        <CurrencyInput id={ids.hpp} value={hpp} onChange={setHpp} />
+      </div>
+      <p className={HINT}>Perkiraan biaya bahan 1 porsi untuk hitung untung</p>
+
+      <div
+        role="status"
+        className={`mt-3 rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums ${
+          profitDirect < 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        }`}
+      >
+        <p>
+          {profitDirect < 0
+            ? `Rugi ${formatRupiah(-profitDirect)} / porsi`
+            : `Perkiraan Untung Kotor: ${formatRupiah(profitDirect)} / porsi`}
+        </p>
+        <p className="font-normal">
+          Lewat ojol: {profitOjol < 0 ? `rugi ${formatRupiah(-profitOjol)}` : formatRupiah(profitOjol)} / porsi, sebelum
+          potongan komisi
+        </p>
+      </div>
+
+      <fieldset className="mt-5">
+        <legend className={LABEL}>Pilihan Potongan</legend>
+        <p className={HINT}>Contoh: Dada, Paha Atas, Sayap. Kosongkan jika menu ini tidak punya pilihan potongan.</p>
+        <ul className="mt-2 space-y-3">
+          {variants.map((row, index) => (
+            <li key={row.key} className="rounded-xl border border-stone-200 p-3">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={row.name}
+                  onChange={(event) =>
+                    setVariants((current) => current.map((item) => (item.key === row.key ? { ...item, name: event.target.value } : item)))
+                  }
+                  maxLength={30}
+                  autoComplete="off"
+                  aria-label={`Nama potongan ${index + 1}`}
+                  placeholder="Nama potongan"
+                  className={FIELD}
+                />
+                <button
+                  type="button"
+                  aria-label={`Hapus potongan ${row.name || index + 1}`}
+                  onClick={() => setVariants((current) => current.filter((item) => item.key !== row.key))}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"
+                >
+                  <X size={20} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <p className="mb-1 text-xs text-stone-600">Tambahan harga</p>
+                  <CurrencyInput
+                    ariaLabel={`Tambahan harga potongan ${row.name || index + 1}`}
+                    value={row.priceDelta}
+                    onChange={(value) =>
+                      setVariants((current) => current.map((item) => (item.key === row.key ? { ...item, priceDelta: value } : item)))
+                    }
+                  />
+                </div>
+                <div>
+                  <p className="mb-1 text-xs text-stone-600">Tambahan modal</p>
+                  <CurrencyInput
+                    ariaLabel={`Tambahan modal potongan ${row.name || index + 1}`}
+                    value={row.hppDelta}
+                    onChange={(value) =>
+                      setVariants((current) => current.map((item) => (item.key === row.key ? { ...item, hppDelta: value } : item)))
+                    }
+                  />
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          onClick={() => setVariants((current) => [...current, { key: crypto.randomUUID(), name: '', priceDelta: 0, hppDelta: 0 }])}
+          className={`mt-2 w-full ${SECONDARY_BUTTON}`}
+        >
+          + Tambah Potongan
+        </button>
+      </fieldset>
+
+      <fieldset className="mt-5">
+        <legend className={LABEL}>Pilihan Sambal</legend>
+        {sambalOptions.length > 0 && (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {sambalOptions.map((option) => (
+              <li key={option} className="flex items-center rounded-full border border-stone-200 bg-stone-100 pl-3 text-sm font-semibold">
+                {option}
+                <button
+                  type="button"
+                  aria-label={`Hapus sambal ${option}`}
+                  onClick={() => setSambalOptions((current) => current.filter((item) => item !== option))}
+                  className="grid h-9 w-9 place-items-center rounded-full text-stone-600 hover:bg-stone-200"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-2 flex gap-2">
+          <input
+            id={ids.sambal}
+            type="text"
+            value={sambalDraft}
+            onChange={(event) => setSambalDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                addSambal();
+              }
+            }}
+            maxLength={30}
+            autoComplete="off"
+            aria-label="Nama sambal baru"
+            placeholder="Contoh: Sambal Bawang"
+            className={FIELD}
+          />
+          <button type="button" onClick={addSambal} className={`shrink-0 ${SECONDARY_BUTTON}`}>
+            Tambah
+          </button>
+        </div>
+      </fieldset>
+
+      <fieldset className="mt-5">
+        <legend className={LABEL}>Bahan Stok yang Berkurang</legend>
+        <p className={HINT}>Tiap 1 porsi terjual, stok bahan di bawah ini berkurang otomatis.</p>
+        <ul className="mt-2 space-y-2">
+          {stockLinks.map((link, index) => {
+            const stock = stockById.get(link.stockItemId);
+            return (
+              <li key={link.key} className="flex items-center gap-2">
+                <select
+                  value={link.stockItemId}
+                  onChange={(event) =>
+                    setStockLinks((current) =>
+                      current.map((item) => (item.key === link.key ? { ...item, stockItemId: event.target.value } : item)),
+                    )
+                  }
+                  aria-label={`Bahan stok ${index + 1}`}
+                  className={`min-w-0 flex-1 px-2 text-base ${FIELD_BASE}`}
+                >
+                  {stockItems
+                    .filter((item) => item.id === link.stockItemId || (item.is_active && !linkedIds.has(item.id)))
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={link.qtyText}
+                  onChange={(event) =>
+                    setStockLinks((current) =>
+                      current.map((item) => (item.key === link.key ? { ...item, qtyText: event.target.value } : item)),
+                    )
+                  }
+                  aria-label={`Jumlah ${stock?.name ?? 'bahan'} per porsi`}
+                  className={`w-16 shrink-0 px-2 text-center text-base tabular-nums ${FIELD_BASE}`}
+                />
+                <span className="w-12 shrink-0 truncate text-sm text-stone-600">{stock?.unit ?? ''}</span>
+                <button
+                  type="button"
+                  aria-label={`Hapus bahan ${stock?.name ?? index + 1}`}
+                  onClick={() => setStockLinks((current) => current.filter((item) => item.key !== link.key))}
+                  className="grid h-11 w-9 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"
+                >
+                  <X size={20} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button
+          type="button"
+          onClick={addStockLink}
+          disabled={!stockItems.some((stock) => stock.is_active && !linkedIds.has(stock.id))}
+          className={`mt-2 w-full ${SECONDARY_BUTTON}`}
+        >
+          + Tambah Bahan
+        </button>
+      </fieldset>
+
+      <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+        <input
+          type="checkbox"
+          checked={isAvailable}
+          onChange={(event) => setIsAvailable(event.target.checked)}
+          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+        />
+        <span>
+          <span className="block font-semibold">Menu dijual</span>
+          <span className="block text-sm text-stone-600">Hilangkan centang jika menu ini sedang tidak dijual.</span>
+        </span>
+      </label>
+
+      <FormError message={error} />
+      <SheetActions isBusy={isBusy} saveLabel="Simpan Menu" onClose={onClose} />
+    </Sheet>
+  );
+}
+
+function CategorySheet({ categories, onClose }: { categories: Category[]; onClose: () => void }) {
+  const { store } = useSession();
+  const { showToast } = useToast();
+  const [newName, setNewName] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const [error, setError] = useState('');
+
+  async function run(task: () => Promise<Category>, successMessage: (category: Category) => string): Promise<boolean> {
+    try {
+      const category = await task();
+      setError('');
+      showToast(successMessage(category));
+      return true;
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menyimpan kategori. Coba lagi.'));
+      return false;
+    }
+  }
+
+  async function handleAdd() {
+    const added = await run(
+      () => saveCategory({ storeId: store.id, name: newName }),
+      (category) => `Kategori "${category.name}" ditambahkan`,
+    );
+    if (added) setNewName('');
+  }
+
+  async function handleRename(category: Category) {
+    const saved = await run(
+      () => saveCategory({ storeId: store.id, categoryId: category.id, name: draftName }),
+      (item) => `Kategori "${item.name}" tersimpan`,
+    );
+    if (saved) setEditingId(null);
+  }
+
+  return (
+    <Sheet title="Kelola Kategori" onClose={onClose} onSubmit={handleAdd}>
+      <ul className="mt-2 divide-y divide-stone-200">
+        {categories.map((category) => (
+          <li key={category.id} className="py-3">
+            {editingId === category.id ? (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={draftName}
+                  onChange={(event) => setDraftName(event.target.value)}
+                  onKeyDown={(event) => {
+                    // Enter menyimpan nama ini, bukan mengirim formulir "Kategori Baru" di bawah.
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void handleRename(category);
+                    }
+                  }}
+                  maxLength={30}
+                  autoComplete="off"
+                  autoFocus
+                  aria-label={`Nama baru untuk ${category.name}`}
+                  className={FIELD}
+                />
+                <button type="button" onClick={() => void handleRename(category)} className={`shrink-0 ${SECONDARY_BUTTON}`}>
+                  Simpan
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <p className={`min-w-0 font-semibold break-words ${category.is_active ? '' : 'text-stone-500'}`}>
+                  {category.name}
+                  {!category.is_active && <span className="ml-2 text-xs font-normal">(nonaktif)</span>}
+                </p>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(category.id);
+                      setDraftName(category.name);
+                    }}
+                    aria-label={`Ubah nama ${category.name}`}
+                    className="min-h-11 rounded-xl px-3 text-sm font-medium text-stone-800 hover:bg-stone-100"
+                  >
+                    Ubah
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      run(
+                        () =>
+                          saveCategory({
+                            storeId: store.id,
+                            categoryId: category.id,
+                            name: category.name,
+                            isActive: !category.is_active,
+                          }),
+                        (item) => `Kategori "${item.name}" ${item.is_active ? 'diaktifkan' : 'dinonaktifkan'}`,
+                      )
+                    }
+                    aria-label={`${category.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${category.name}`}
+                    className="min-h-11 rounded-xl px-3 text-sm font-medium text-stone-800 hover:bg-stone-100"
+                  >
+                    {category.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <label className={`mt-3 ${LABEL}`}>
+        Kategori Baru
+        <div className="mt-1 flex gap-2">
+          <input
+            type="text"
+            value={newName}
+            onChange={(event) => setNewName(event.target.value)}
+            maxLength={30}
+            autoComplete="off"
+            placeholder="Contoh: Minuman"
+            className={`font-normal ${FIELD}`}
+          />
+          <button type="submit" className={`shrink-0 ${SECONDARY_BUTTON}`}>
+            Tambah
+          </button>
+        </div>
+      </label>
+      <FormError message={error} />
+      <button type="button" onClick={onClose} className={`mt-5 ${PRIMARY_BUTTON}`}>
+        Selesai
+      </button>
+    </Sheet>
+  );
+}
+
+interface MenuTabProps {
+  categories: Category[];
+  menus: MenuItem[];
+  stockItems: StockItem[];
+}
+
+function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
+  // undefined = formulir tertutup, null = menu baru.
+  const [formMenu, setFormMenu] = useState<MenuItem | null | undefined>(undefined);
+  const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
+
+  const knownCategoryIds = new Set(categories.map((category) => category.id));
+  const groups = [
+    ...categories.map((category) => ({
+      key: category.id,
+      title: category.is_active ? category.name : `${category.name} (nonaktif)`,
+      items: menus.filter((menu) => menu.category_id === category.id),
+    })),
+    { key: 'none', title: 'Tanpa Kategori', items: menus.filter((menu) => !knownCategoryIds.has(menu.category_id)) },
+  ].filter((group) => group.items.length > 0);
+
+  return (
+    <div className="mt-3">
+      <div className="grid grid-cols-2 gap-3">
+        <button type="button" onClick={() => setFormMenu(null)} className={`flex items-center justify-center gap-1 ${PRIMARY_BUTTON}`}>
+          <Plus size={20} aria-hidden="true" />
+          Tambah Menu
+        </button>
+        <button type="button" onClick={() => setIsCategorySheetOpen(true)} className={`min-h-12 px-4 ${SECONDARY_BASE}`}>
+          Kelola Kategori
+        </button>
+      </div>
+
+      {menus.length === 0 ? (
+        <div className={`mt-3 p-6 text-center ${CARD_BASE}`}>
+          <UtensilsCrossed size={40} className="mx-auto text-stone-400" aria-hidden="true" />
+          <p className="mt-3 font-semibold">Belum ada menu</p>
+          <p className="mt-1 text-sm text-stone-600">Tambahkan menu yang Anda jual supaya muncul di layar Kasir.</p>
+          <button type="button" onClick={() => setFormMenu(null)} className={`mt-4 w-full ${SECONDARY_BUTTON}`}>
+            + Tambah Menu
+          </button>
+        </div>
+      ) : (
+        groups.map((group) => (
+          <section key={group.key} className="mt-4" aria-label={group.title}>
+            <h3 className="text-sm font-bold text-stone-600">{group.title}</h3>
+            <ul className="mt-2 space-y-2">
+              {[...group.items]
+                .sort((a, b) => a.name.localeCompare(b.name, 'id'))
+                .map((menu) => {
+                  const profit = menu.price_direct - menu.hpp;
+                  return (
+                    <li key={menu.id}>
+                      <button
+                        type="button"
+                        onClick={() => setFormMenu(menu)}
+                        aria-label={`Ubah menu ${menu.name}`}
+                        className={`w-full text-left transition active:scale-[0.99] ${CARD} ${menu.is_available ? '' : 'opacity-60'}`}
+                      >
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 font-semibold break-words">{menu.name}</span>
+                          {!menu.is_available && (
+                            <span className="shrink-0 rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-700">
+                              Tidak dijual
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-1 block text-sm tabular-nums text-stone-600">
+                          Harga <strong className="font-bold text-stone-900">{formatRupiah(menu.price_direct)}</strong> • Ojol{' '}
+                          <strong className="font-bold text-stone-900">{formatRupiah(menu.price_ojol)}</strong>
+                        </span>
+                        <span className="block text-sm tabular-nums text-stone-600">
+                          Modal <strong className="font-bold text-stone-900">{formatRupiah(menu.hpp)}</strong> •{' '}
+                          {profit < 0 ? (
+                            <strong className="font-bold text-red-700">Rugi {formatRupiah(-profit)}</strong>
+                          ) : (
+                            <strong className="font-bold text-emerald-700">Untung {formatRupiah(profit)}</strong>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          </section>
+        ))
+      )}
+
+      {formMenu !== undefined && (
+        <MenuFormSheet menu={formMenu} categories={categories} stockItems={stockItems} onClose={() => setFormMenu(undefined)} />
+      )}
+      {isCategorySheetOpen && <CategorySheet categories={categories} onClose={() => setIsCategorySheetOpen(false)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tab Stok Bahan
+// ---------------------------------------------------------------------------
+
+function StockFormSheet({ stock, onClose }: { stock: StockItem | null; onClose: () => void }) {
+  const { store } = useSession();
+  const { showToast } = useToast();
+  const ids = { name: useId(), unit: useId(), min: useId(), initial: useId() };
+  const [name, setName] = useState(stock?.name ?? '');
+  const [unit, setUnit] = useState(stock?.unit ?? STOCK_UNITS[0]);
+  const [minText, setMinText] = useState(stock ? qtyToInput(stock.min_alert_qty) : '10');
+  const [initialText, setInitialText] = useState('0');
+  const [isActive, setIsActive] = useState(stock?.is_active ?? true);
+  const [error, setError] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+
+  const units = STOCK_UNITS.includes(unit) ? STOCK_UNITS : [...STOCK_UNITS, unit];
+
+  async function handleSubmit() {
+    if (isBusy) return;
+    const minAlertQty = parseQty(minText);
+    const initialQty = stock ? 0 : parseQty(initialText);
+    if (minAlertQty === null || initialQty === null) {
+      setError(ERROR_MESSAGES.JUMLAH_TIDAK_VALID ?? '');
+      return;
+    }
+    setIsBusy(true);
+    setError('');
+    try {
+      const saved = await saveStockItem({ storeId: store.id, stockItemId: stock?.id, name, unit, minAlertQty, initialQty, isActive });
+      showToast(`Bahan "${saved.name}" tersimpan`);
+      onClose();
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menyimpan bahan stok. Coba lagi.'));
+      setIsBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title={stock ? 'Ubah Bahan Stok' : 'Tambah Bahan Stok'} onClose={onClose} onSubmit={handleSubmit}>
+      <label htmlFor={ids.name} className={`mt-3 ${LABEL}`}>
+        Nama Bahan
+      </label>
+      <input
+        id={ids.name}
+        type="text"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        maxLength={40}
+        autoComplete="off"
+        placeholder="Contoh: Tepung Bumbu"
+        className={`mt-1 ${FIELD}`}
+      />
+
+      <label htmlFor={ids.unit} className={`mt-4 ${LABEL}`}>
+        Satuan
+      </label>
+      <select id={ids.unit} value={unit} onChange={(event) => setUnit(event.target.value)} className={`mt-1 ${FIELD}`}>
+        {units.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+
+      {!stock && (
+        <>
+          <label htmlFor={ids.initial} className={`mt-4 ${LABEL}`}>
+            Stok Sekarang
+          </label>
+          <input
+            id={ids.initial}
+            type="text"
+            inputMode="decimal"
+            value={initialText}
+            onChange={(event) => setInitialText(event.target.value)}
+            className={`mt-1 tabular-nums ${FIELD}`}
+          />
+          <p className={HINT}>Boleh pecahan, misalnya 2,5</p>
+        </>
+      )}
+
+      <label htmlFor={ids.min} className={`mt-4 ${LABEL}`}>
+        Batas Peringatan
+      </label>
+      <input
+        id={ids.min}
+        type="text"
+        inputMode="decimal"
+        value={minText}
+        onChange={(event) => setMinText(event.target.value)}
+        className={`mt-1 tabular-nums ${FIELD}`}
+      />
+      <p className={HINT}>Muncul tanda "Menipis" jika stok sudah sama atau di bawah angka ini.</p>
+
+      {stock && (
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+          <input
+            type="checkbox"
+            checked={isActive}
+            onChange={(event) => setIsActive(event.target.checked)}
+            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+          />
+          <span>
+            <span className="block font-semibold">Bahan masih dipakai</span>
+            <span className="block text-sm text-stone-600">
+              Jika centang dihilangkan, menu yang memakai bahan ini akan tampil "Habis" di Kasir.
+            </span>
+          </span>
+        </label>
+      )}
+
+      <FormError message={error} />
+      <SheetActions isBusy={isBusy} onClose={onClose} />
+    </Sheet>
+  );
+}
+
+interface StockQtySheetProps {
+  stock: StockItem;
+  mode: 'restock' | 'adjustment';
+  onClose: () => void;
+}
+
+function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
+  const { showToast } = useToast();
+  const ids = { qty: useId(), note: useId() };
+  const [qtyText, setQtyText] = useState(mode === 'restock' ? '' : qtyToInput(stock.current_qty));
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+
+  const qty = parseQty(qtyText);
+  const resultQty = qty === null ? null : mode === 'restock' ? roundQty(stock.current_qty + qty) : qty;
+  const canSave = qty !== null && (mode === 'restock' ? qty > 0 : qty !== stock.current_qty);
+
+  async function handleSubmit() {
+    if (isBusy || qty === null || !canSave) return;
+    setIsBusy(true);
+    setError('');
+    try {
+      const updated =
+        mode === 'restock'
+          ? await adjustStock({ stockItemId: stock.id, reason: 'restock', addQty: qty, note })
+          : await adjustStock({ stockItemId: stock.id, reason: 'adjustment', newQty: qty, note });
+      showToast(
+        mode === 'restock'
+          ? `Stok ${stock.name} +${formatQty(qty)} ${stock.unit}`
+          : `Stok ${stock.name} menjadi ${formatQty(updated.current_qty)} ${stock.unit}`,
+      );
+      onClose();
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menyimpan stok. Coba lagi.'));
+      setIsBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title={`${mode === 'restock' ? 'Restock' : 'Penyesuaian Stok'}: ${stock.name}`} onClose={onClose} onSubmit={handleSubmit}>
+      <p className="mt-2 text-sm text-stone-600">
+        Stok sekarang:{' '}
+        <strong className="font-bold tabular-nums text-stone-900">
+          {formatQty(stock.current_qty)} {stock.unit}
+        </strong>
+      </p>
+
+      <label htmlFor={ids.qty} className={`mt-4 ${LABEL}`}>
+        {mode === 'restock' ? 'Jumlah yang Ditambahkan' : 'Jumlah Stok Sebenarnya'}
+      </label>
+      <div className="mt-1 flex items-center gap-2">
+        <input
+          id={ids.qty}
+          type="text"
+          inputMode="decimal"
+          value={qtyText}
+          onChange={(event) => setQtyText(event.target.value)}
+          autoFocus
+          autoComplete="off"
+          placeholder="0"
+          className={`w-full px-4 text-lg font-bold tabular-nums ${FIELD_BASE}`}
+        />
+        <span className="shrink-0 text-stone-600">{stock.unit}</span>
+      </div>
+      <p className={HINT}>
+        {mode === 'restock'
+          ? 'Boleh pecahan, misalnya 2,5'
+          : 'Hitung bahan yang benar-benar ada, lalu ketik jumlahnya. Boleh pecahan, misalnya 2,5'}
+      </p>
+
+      <p
+        role="status"
+        className={`mt-3 rounded-xl border px-3 py-2 font-bold tabular-nums ${
+          resultQty === null ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        }`}
+      >
+        {qtyText.trim() === ''
+          ? 'Ketik jumlahnya dulu'
+          : resultQty === null
+            ? 'Jumlah tidak benar. Contoh: 50 atau 2,5'
+            : `Stok menjadi: ${formatQty(resultQty)} ${stock.unit}`}
+      </p>
+
+      <label htmlFor={ids.note} className={`mt-4 ${LABEL}`}>
+        Catatan <span className="font-normal text-stone-600">(boleh kosong)</span>
+      </label>
+      <input
+        id={ids.note}
+        type="text"
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        maxLength={80}
+        autoComplete="off"
+        placeholder={mode === 'restock' ? 'Contoh: belanja pagi' : 'Contoh: 2 potong jatuh'}
+        className={`mt-1 ${FIELD}`}
+      />
+
+      <FormError message={error} />
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <button type="button" onClick={onClose} disabled={isBusy} className={SECONDARY_BUTTON}>
+          Batal
+        </button>
+        <button type="submit" disabled={isBusy || !canSave} className={PRIMARY_BUTTON_SMALL}>
+          {isBusy ? 'Menyimpan...' : 'Simpan'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+type StockSheetState =
+  | { kind: 'form'; stock: StockItem | null }
+  | { kind: 'restock' | 'adjustment'; stock: StockItem }
+  | null;
+
+function StockTab({ stockItems }: { stockItems: StockItem[] }) {
+  const [sheet, setSheet] = useState<StockSheetState>(null);
+  const sorted = [...stockItems].sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name, 'id'));
+
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        onClick={() => setSheet({ kind: 'form', stock: null })}
+        className={`flex items-center justify-center gap-1 ${PRIMARY_BUTTON}`}
+      >
+        <Plus size={20} aria-hidden="true" />
+        Tambah Bahan Stok
+      </button>
+
+      {sorted.length === 0 ? (
+        <div className={`mt-3 p-6 text-center ${CARD_BASE}`}>
+          <Package size={40} className="mx-auto text-stone-400" aria-hidden="true" />
+          <p className="mt-3 font-semibold">Belum ada bahan stok</p>
+          <p className="mt-1 text-sm text-stone-600">Catat bahan seperti ayam atau box nasi supaya stoknya terhitung otomatis.</p>
+          <button type="button" onClick={() => setSheet({ kind: 'form', stock: null })} className={`mt-4 w-full ${SECONDARY_BUTTON}`}>
+            + Tambah Bahan Stok
+          </button>
+        </div>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {sorted.map((stock) => {
+            let badge: { text: string; style: string } | null = null;
+            if (!stock.is_active) badge = { text: 'Tidak dipakai', style: 'bg-stone-100 text-stone-700 border-stone-200' };
+            else if (stock.current_qty <= 0) badge = { text: 'Habis', style: 'bg-red-50 text-red-700 border-red-200' };
+            else if (stock.current_qty <= stock.min_alert_qty) {
+              badge = { text: 'Menipis', style: 'bg-amber-50 text-amber-800 border-amber-200' };
+            }
+            return (
+              <li key={stock.id} className={`${CARD} ${stock.is_active ? '' : 'opacity-60'}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 font-semibold break-words">{stock.name}</p>
+                  {badge && (
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${badge.style}`}>{badge.text}</span>
+                  )}
+                </div>
+                <p className="mt-1 text-2xl font-bold tabular-nums">
+                  {formatQty(stock.current_qty)} <span className="text-base font-medium text-stone-600">{stock.unit}</span>
+                </p>
+                <p className="text-sm tabular-nums text-stone-600">
+                  Batas peringatan: {formatQty(stock.min_alert_qty)} {stock.unit}
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSheet({ kind: 'restock', stock })}
+                    aria-label={`Restock ${stock.name}`}
+                    className="min-h-11 rounded-xl bg-orange-600 px-2 font-semibold text-white hover:bg-orange-700"
+                  >
+                    + Restock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheet({ kind: 'adjustment', stock })}
+                    aria-label={`Penyesuaian stok ${stock.name}`}
+                    className={`min-h-11 px-2 text-sm whitespace-nowrap ${SECONDARY_BASE}`}
+                  >
+                    Penyesuaian Stok
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSheet({ kind: 'form', stock })}
+                  aria-label={`Ubah bahan ${stock.name}`}
+                  className="mt-2 min-h-11 w-full rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100"
+                >
+                  Ubah nama, satuan, atau batas
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {sheet?.kind === 'form' && <StockFormSheet stock={sheet.stock} onClose={() => setSheet(null)} />}
+      {(sheet?.kind === 'restock' || sheet?.kind === 'adjustment') && (
+        <StockQtySheet stock={sheet.stock} mode={sheet.kind} onClose={() => setSheet(null)} />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+type InventoryTab = 'menu' | 'stock';
+
+const TABS: { key: InventoryTab; label: string }[] = [
+  { key: 'menu', label: 'Menu & Modal' },
+  { key: 'stock', label: 'Stok Bahan' },
+];
+
+/** Kelola kategori, menu, modal per porsi, dan stok bahan. Hanya bisa dibuka dalam Mode Pemilik (lihat App.tsx). */
 export function InventoryPage() {
+  const { store } = useSession();
+  const [tab, setTab] = useState<InventoryTab>('menu');
+
+  const categories = useLiveQuery(
+    () => db.categories.where('store_id').equals(store.id).sortBy('sort_order'),
+    [store.id],
+    NO_CATEGORIES,
+  );
+  const menus = useLiveQuery(() => db.menu_items.where('store_id').equals(store.id).toArray(), [store.id], NO_MENUS);
+  const stockItems = useLiveQuery(() => db.stock_items.where('store_id').equals(store.id).toArray(), [store.id], NO_STOCK);
+
   return (
     <div className="pb-24">
       <h2 className="text-xl font-bold">Stok</h2>
-      <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
-        <Construction size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-        <p className="mt-3 font-semibold">Segera hadir</p>
-        <p className="mt-1 text-sm text-stone-600">Di sini nanti Anda mengatur menu, modal per porsi, dan stok bahan.</p>
+
+      <div role="tablist" aria-label="Bagian halaman Stok" className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+        {TABS.map(({ key, label }) => {
+          const isSelected = key === tab;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setTab(key)}
+              className={`min-h-12 rounded-xl font-semibold ${
+                isSelected ? 'bg-white text-orange-600 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
+
+      {tab === 'menu' ? (
+        <MenuTab categories={categories} menus={menus} stockItems={stockItems} />
+      ) : (
+        <StockTab stockItems={stockItems} />
+      )}
     </div>
   );
 }

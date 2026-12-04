@@ -64,3 +64,26 @@ export function localDateKey(date: Date): string {
   const dd = String(date.getDate()).padStart(2, '0');
   return `${yy}${mm}${dd}`;
 }
+
+const qtyFormatter = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 });
+
+/** Jumlah stok untuk ditampilkan: 2.5 -> "2,5", 1000 -> "1.000". */
+export function formatQty(value: number): string {
+  return qtyFormatter.format(value);
+}
+
+/** Jumlah stok untuk diisikan ke kolom input: 2.5 -> "2,5", 1000 -> "1000" (tanpa pemisah ribuan). */
+export function qtyToInput(value: number): string {
+  return String(value).replace('.', ',');
+}
+
+/**
+ * Membaca jumlah stok yang diketik. Koma dan titik sama-sama dianggap tanda desimal
+ * ("2,5" dan "2.5" -> 2.5), paling banyak 3 angka di belakangnya. Tidak ada pemisah ribuan.
+ * Mengembalikan null jika bukan angka yang benar.
+ */
+export function parseQty(text: string): number | null {
+  const cleaned = text.trim().replace(',', '.');
+  if (!/^\d+(\.\d{1,3})?$/.test(cleaned)) return null;
+  return Number(cleaned);
+}

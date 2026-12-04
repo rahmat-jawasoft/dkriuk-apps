@@ -101,6 +101,16 @@ export function SessionProvider({ store, children }: { store: Store; children: R
     [staffList, storedStaffId],
   );
 
+  // Kasir aktif hasil pilihan otomatis (belum pernah dipilih, atau pilihan lamanya sudah nonaktif)
+  // langsung disimpan. Tanpa ini, menambah staf baru bisa diam-diam mengganti kasir aktif,
+  // karena "kasir pertama di daftar" ikut berubah.
+  useEffect(() => {
+    if (activeStaff && activeStaff.id !== storedStaffId) {
+      writeStoredStaffId(activeStaff.id);
+      setStoredStaffId(activeStaff.id);
+    }
+  }, [activeStaff, storedStaffId]);
+
   const setActiveStaffId = useCallback((staffId: string) => {
     writeStoredStaffId(staffId);
     setStoredStaffId(staffId);

@@ -1,6 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { MenuItem, Order, StockItem, Store } from '../types/models';
-import { addExpense, closeShift, completeOrder, getOpenShift, openShift, type OrderLineInput } from './actions';
+import { hashPin, verifyPin } from '../lib/crypto';
+import {
+  addExpense,
+  adjustStock,
+  closeShift,
+  completeOrder,
+  getOpenShift,
+  openShift,
+  saveCategory,
+  saveMenu,
+  saveStaff,
+  saveStockItem,
+  updateStore,
+  type OrderLineInput,
+  type SaveMenuInput,
+} from './actions';
 import { db } from './dexie';
 
 const STORE_ID = 'toko-1';
@@ -545,5 +560,440 @@ describe('completeOrder', () => {
     const closed = await closeShift({ shiftId: shift.id, closingCashActual: 230000 });
     expect(closed.closing_cash_expected).toBe(230000);
     expect(closed.cash_diff).toBe(0);
+  });
+});
+
+describe('stok bahan (adjustStock & saveStockItem)', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+  const ayam: StockItem = {
+    id: 'ayam',
+    store_id: STORE_ID,
+    name: 'Potongan Ayam',
+    unit: 'potong',
+    current_qty: 20,
+    min_alert_qty: 10,
+    is_active: true,
+    updated_at: NOW,
+  };
+
+  beforeEach(async () => {
+    await db.stock_items.add(ayam);
+  });
+
+  it('restock +50 -> current_qty naik 50 dan ada 1 movement restock', async () => {
+    const updated = await adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty: 50, note: ' Belanja pagi ' });
+
+    expect(updated.current_qty).toBe(70);
+    expect((await db.stock_items.get('ayam'))?.current_qty).toBe(70);
+    const movements = await db.stock_movements.toArray();
+    expect(movements).toHaveLength(1);
+    expect(movements[0]).toMatchObject({ stock_item_id: 'ayam', delta_qty: 50, reason: 'restock', note: 'Belanja pagi' });
+    expect(await queueRows('stock_items', 'ayam')).toHaveLength(1);
+    expect(await queueRows('stock_movements', movements[0].id)).toHaveLength(1);
+  });
+
+  it('restock menerima pecahan (2,5 kg) dan menolak 0, negatif, atau bukan angka', async () => {
+    expect((await adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty: 2.5 })).current_qty).toBe(22.5);
+    for (const addQty of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, 0.0001]) {
+      await expect(adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty })).rejects.toMatchObject({
+        code: 'JUMLAH_TIDAK_VALID',
+      });
+    }
+    expect(await db.stock_movements.count()).toBe(1);
+  });
+
+  it('penyesuaian mengganti jumlah menjadi hasil hitung fisik dan mencatat selisihnya', async () => {
+    const turun = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: 17, note: 'Hitung ulang' });
+    expect(turun.current_qty).toBe(17);
+    const naik = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: 18.5 });
+    expect(naik.current_qty).toBe(18.5);
+
+    const movements = await db.stock_movements.orderBy('created_at').toArray();
+    expect(movements.map((m) => [m.reason, m.delta_qty]).sort()).toEqual([
+      ['adjustment', -3],
+      ['adjustment', 1.5],
+    ]);
+  });
+
+  it('penyesuaian ke jumlah yang sama tidak mencatat apa pun; jumlah negatif ditolak', async () => {
+    await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: 20 });
+    expect(await db.stock_movements.count()).toBe(0);
+    expect(await db.sync_queue.count()).toBe(0);
+
+    await expect(adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: -1 })).rejects.toMatchObject({
+      code: 'JUMLAH_TIDAK_VALID',
+    });
+    await expect(adjustStock({ stockItemId: 'tidak-ada', reason: 'restock', addQty: 1 })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+  });
+
+  it('saveStockItem: bahan baru dengan stok awal mencatat movement "Stok awal"', async () => {
+    const tepung = await saveStockItem({ storeId: STORE_ID, name: ' Tepung Bumbu ', unit: 'kg', minAlertQty: 2, initialQty: 7.5 });
+
+    expect(tepung).toMatchObject({ name: 'Tepung Bumbu', unit: 'kg', current_qty: 7.5, min_alert_qty: 2, is_active: true });
+    const movements = await db.stock_movements.where('stock_item_id').equals(tepung.id).toArray();
+    expect(movements).toHaveLength(1);
+    expect(movements[0]).toMatchObject({ delta_qty: 7.5, reason: 'restock', note: 'Stok awal' });
+
+    const kosong = await saveStockItem({ storeId: STORE_ID, name: 'Kecap', unit: 'pcs', minAlertQty: 1 });
+    expect(kosong.current_qty).toBe(0);
+    expect(await db.stock_movements.where('stock_item_id').equals(kosong.id).count()).toBe(0);
+  });
+
+  it('saveStockItem: mengubah nama/satuan/batas/aktif tidak mengubah jumlah stok', async () => {
+    const updated = await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: 'ayam',
+      name: 'Ayam Potong Segar',
+      unit: 'ekor',
+      minAlertQty: 5,
+      initialQty: 999,
+      isActive: false,
+    });
+
+    expect(updated).toMatchObject({ name: 'Ayam Potong Segar', unit: 'ekor', min_alert_qty: 5, is_active: false, current_qty: 20 });
+    expect(await db.stock_movements.count()).toBe(0);
+  });
+
+  it('saveStockItem: menolak nama/satuan kosong, batas negatif, dan bahan toko lain', async () => {
+    const dasar = { storeId: STORE_ID, name: 'Minyak', unit: 'liter', minAlertQty: 1 };
+    await expect(saveStockItem({ ...dasar, name: '  ' })).rejects.toMatchObject({ code: 'NAMA_KOSONG' });
+    await expect(saveStockItem({ ...dasar, unit: '' })).rejects.toMatchObject({ code: 'NAMA_KOSONG' });
+    await expect(saveStockItem({ ...dasar, minAlertQty: -1 })).rejects.toMatchObject({ code: 'JUMLAH_TIDAK_VALID' });
+    await expect(saveStockItem({ ...dasar, storeId: 'toko-lain', stockItemId: 'ayam' })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+  });
+});
+
+describe('kategori & menu (saveCategory & saveMenu)', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+
+  async function siapkan() {
+    const kategori = await saveCategory({ storeId: STORE_ID, name: 'Ayam Satuan' });
+    await db.stock_items.bulkAdd(
+      ['ayam', 'box'].map((id) => ({
+        id,
+        store_id: STORE_ID,
+        name: id,
+        unit: 'pcs',
+        current_qty: 5,
+        min_alert_qty: 1,
+        is_active: true,
+        updated_at: NOW,
+      })),
+    );
+    const input: SaveMenuInput = {
+      storeId: STORE_ID,
+      categoryId: kategori.id,
+      name: ' Paket Hemat ',
+      priceDirect: 18000,
+      priceOjol: 22000,
+      hpp: 10000,
+      variants: [
+        { name: ' Dada ', price_delta: 2000, hpp_delta: 1000 },
+        { name: 'Sayap', price_delta: -1000, hpp_delta: 0 },
+      ],
+      sambalOptions: [' Original ', 'Pedas'],
+      stockLinks: [
+        { stock_item_id: 'ayam', qty: 1 },
+        { stock_item_id: 'box', qty: 1 },
+      ],
+      isAvailable: true,
+    };
+    return { kategori, input };
+  }
+
+  it('saveCategory: kategori baru ditaruh di urutan terakhir; bisa diganti nama dan dinonaktifkan', async () => {
+    const pertama = await saveCategory({ storeId: STORE_ID, name: ' Ayam Satuan ' });
+    const kedua = await saveCategory({ storeId: STORE_ID, name: 'Minuman' });
+    expect([pertama.name, pertama.sort_order, kedua.sort_order]).toEqual(['Ayam Satuan', 1, 2]);
+
+    const diubah = await saveCategory({ storeId: STORE_ID, categoryId: pertama.id, name: 'Ayam', isActive: false });
+    expect(diubah).toMatchObject({ id: pertama.id, name: 'Ayam', is_active: false, sort_order: 1 });
+    expect(await db.categories.count()).toBe(2);
+
+    await expect(saveCategory({ storeId: STORE_ID, name: ' ' })).rejects.toMatchObject({ code: 'NAMA_KOSONG' });
+    await expect(saveCategory({ storeId: 'toko-lain', categoryId: pertama.id, name: 'X' })).rejects.toMatchObject({
+      code: 'KATEGORI_TIDAK_DITEMUKAN',
+    });
+  });
+
+  it('saveMenu: menu baru dengan 2 bahan stok tersimpan rapi dan masuk antrean sync', async () => {
+    const { kategori, input } = await siapkan();
+    const menu = await saveMenu(input);
+
+    expect(menu).toMatchObject({
+      store_id: STORE_ID,
+      category_id: kategori.id,
+      name: 'Paket Hemat',
+      price_direct: 18000,
+      price_ojol: 22000,
+      hpp: 10000,
+      sambal_options: ['Original', 'Pedas'],
+      stock_links: input.stockLinks,
+      is_available: true,
+    });
+    expect(menu.variants.map((variant) => variant.name)).toEqual(['Dada', 'Sayap']);
+    expect(await db.menu_items.get(menu.id)).toEqual(menu);
+    expect(await queueRows('menu_items', menu.id)).toHaveLength(1);
+  });
+
+  it('saveMenu: mengubah menu memakai id yang sama; menu toko lain atau yang tidak ada ditolak', async () => {
+    const { input } = await siapkan();
+    const menu = await saveMenu(input);
+
+    const diubah = await saveMenu({ ...input, menuId: menu.id, priceDirect: 20000, isAvailable: false, stockLinks: [] });
+    expect(diubah).toMatchObject({ id: menu.id, price_direct: 20000, is_available: false, stock_links: [] });
+    expect(await db.menu_items.count()).toBe(1);
+
+    await expect(saveMenu({ ...input, menuId: 'tidak-ada' })).rejects.toMatchObject({ code: 'MENU_TIDAK_DITEMUKAN' });
+  });
+
+  it('saveMenu: menolak nama kosong, harga pecahan/negatif, dan varian yang membuat harga minus', async () => {
+    const { input } = await siapkan();
+
+    await expect(saveMenu({ ...input, name: ' ' })).rejects.toMatchObject({ code: 'NAMA_KOSONG' });
+    await expect(saveMenu({ ...input, priceDirect: 1000.5 })).rejects.toMatchObject({ code: 'NOMINAL_TIDAK_VALID' });
+    await expect(saveMenu({ ...input, hpp: -1 })).rejects.toMatchObject({ code: 'NOMINAL_TIDAK_VALID' });
+    await expect(
+      saveMenu({ ...input, variants: [{ name: 'Mini', price_delta: -19000, hpp_delta: 0 }] }),
+    ).rejects.toMatchObject({ code: 'NOMINAL_TIDAK_VALID' });
+    await expect(
+      saveMenu({ ...input, variants: [{ name: 'Mini', price_delta: 500.5, hpp_delta: 0 }] }),
+    ).rejects.toMatchObject({ code: 'NOMINAL_TIDAK_VALID' });
+  });
+
+  it('saveMenu: menolak pilihan kosong atau kembar, bahan stok kembar/nol/tidak dikenal, dan kategori tidak dikenal', async () => {
+    const { input } = await siapkan();
+    const dada = { name: 'Dada', price_delta: 0, hpp_delta: 0 };
+
+    await expect(saveMenu({ ...input, variants: [dada, { ...dada, name: ' dada ' }] })).rejects.toMatchObject({
+      code: 'PILIHAN_TIDAK_VALID',
+    });
+    await expect(saveMenu({ ...input, variants: [{ ...dada, name: '  ' }] })).rejects.toMatchObject({
+      code: 'PILIHAN_TIDAK_VALID',
+    });
+    await expect(saveMenu({ ...input, sambalOptions: ['Pedas', 'pedas'] })).rejects.toMatchObject({
+      code: 'PILIHAN_TIDAK_VALID',
+    });
+    await expect(saveMenu({ ...input, stockLinks: [{ stock_item_id: 'ayam', qty: 0 }] })).rejects.toMatchObject({
+      code: 'JUMLAH_TIDAK_VALID',
+    });
+    await expect(
+      saveMenu({ ...input, stockLinks: [{ stock_item_id: 'ayam', qty: 1 }, { stock_item_id: 'ayam', qty: 2 }] }),
+    ).rejects.toMatchObject({ code: 'JUMLAH_TIDAK_VALID' });
+    await expect(saveMenu({ ...input, stockLinks: [{ stock_item_id: 'tidak-ada', qty: 1 }] })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+    await expect(saveMenu({ ...input, categoryId: 'tidak-ada' })).rejects.toMatchObject({
+      code: 'KATEGORI_TIDAK_DITEMUKAN',
+    });
+    expect(await db.menu_items.count()).toBe(0);
+  });
+
+  it('menu baru dengan 2 bahan stok bisa dijual dan mengurangi kedua stoknya', async () => {
+    const { input } = await siapkan();
+    await db.stores.add({
+      id: STORE_ID,
+      owner_user_id: 'local',
+      name: 'Toko Uji',
+      address: '',
+      phone: '',
+      qris_image_data: null,
+      ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+      updated_at: NOW,
+    });
+    const menu = await saveMenu(input);
+    await bukaKasir();
+
+    await completeOrder({
+      storeId: STORE_ID,
+      channel: 'dine_in',
+      paymentMethod: 'qris',
+      cashierName: 'Budi',
+      lines: [{ menuItemId: menu.id, variantName: 'Sayap', sambalOption: 'Pedas', note: '', qty: 2 }],
+    });
+
+    expect((await db.stock_items.get('ayam'))?.current_qty).toBe(3);
+    expect((await db.stock_items.get('box'))?.current_qty).toBe(3);
+  });
+});
+
+describe('staf & PIN (saveStaff)', () => {
+  async function siapkanStaf() {
+    const [ownerHash, cashierHash] = await Promise.all([hashPin('1234'), hashPin('0000')]);
+    const base = { store_id: STORE_ID, must_change_pin: true, is_active: true, updated_at: '2026-12-04T03:00:00.000Z' };
+    await db.staff_pins.bulkAdd([
+      { ...base, id: 'pemilik', name: 'Pemilik', role: 'owner', pin_hash: ownerHash },
+      { ...base, id: 'kasir', name: 'Kasir', role: 'cashier', pin_hash: cashierHash },
+    ]);
+  }
+
+  beforeEach(siapkanStaf);
+
+  it('ganti PIN: hash baru, must_change_pin menjadi false, PIN lama tidak berlaku lagi', async () => {
+    const updated = await saveStaff({ storeId: STORE_ID, staffId: 'pemilik', name: 'Pemilik', role: 'owner', pin: '482913' });
+
+    expect(updated.must_change_pin).toBe(false);
+    expect(updated.pin_hash.startsWith('pbkdf2$')).toBe(true);
+    expect(updated.pin_hash).not.toContain('482913');
+    expect(await verifyPin('482913', updated.pin_hash)).toBe(true);
+    expect(await verifyPin('1234', updated.pin_hash)).toBe(false);
+    expect(await queueRows('staff_pins', 'pemilik')).toHaveLength(1);
+  });
+
+  it('mengubah nama tanpa mengisi PIN tidak mengganti PIN dan tidak menghapus tanda PIN bawaan', async () => {
+    const before = await db.staff_pins.get('kasir');
+    const updated = await saveStaff({ storeId: STORE_ID, staffId: 'kasir', name: ' Budi ', role: 'cashier', pin: '' });
+
+    expect(updated.name).toBe('Budi');
+    expect(updated.pin_hash).toBe(before?.pin_hash);
+    expect(updated.must_change_pin).toBe(true);
+  });
+
+  it('staf baru wajib punya PIN yang benar formatnya', async () => {
+    const baru = await saveStaff({ storeId: STORE_ID, name: 'Siti', role: 'cashier', pin: '7391' });
+    expect(baru).toMatchObject({ name: 'Siti', role: 'cashier', is_active: true, must_change_pin: false });
+    expect(await verifyPin('7391', baru.pin_hash)).toBe(true);
+
+    await expect(saveStaff({ storeId: STORE_ID, name: 'Tono', role: 'cashier' })).rejects.toMatchObject({ code: 'PIN_TIDAK_VALID' });
+    for (const pin of ['123', '1234567', '12a4']) {
+      await expect(saveStaff({ storeId: STORE_ID, name: 'Tono', role: 'cashier', pin })).rejects.toMatchObject({
+        code: 'PIN_TIDAK_VALID',
+      });
+    }
+    await expect(saveStaff({ storeId: STORE_ID, name: ' ', role: 'cashier', pin: '7392' })).rejects.toMatchObject({
+      code: 'NAMA_KOSONG',
+    });
+    expect(await db.staff_pins.count()).toBe(3);
+  });
+
+  it('menolak PIN bawaan (1234 dan 0000) sebagai PIN baru', async () => {
+    for (const pin of ['1234', '0000']) {
+      await expect(
+        saveStaff({ storeId: STORE_ID, staffId: 'pemilik', name: 'Pemilik', role: 'owner', pin }),
+      ).rejects.toMatchObject({ code: 'PIN_TERLALU_MUDAH' });
+    }
+    expect((await db.staff_pins.get('pemilik'))?.must_change_pin).toBe(true);
+  });
+
+  it('menolak PIN yang sudah dipakai staf aktif lain, tapi boleh memakai PIN staf yang sudah nonaktif', async () => {
+    await saveStaff({ storeId: STORE_ID, staffId: 'pemilik', name: 'Pemilik', role: 'owner', pin: '482913' });
+
+    await expect(
+      saveStaff({ storeId: STORE_ID, staffId: 'kasir', name: 'Kasir', role: 'cashier', pin: '482913' }),
+    ).rejects.toMatchObject({ code: 'PIN_SUDAH_DIPAKAI' });
+
+    const siti = await saveStaff({ storeId: STORE_ID, name: 'Siti', role: 'cashier', pin: '7391' });
+    await saveStaff({ storeId: STORE_ID, staffId: siti.id, name: 'Siti', role: 'cashier', isActive: false });
+    const tono = await saveStaff({ storeId: STORE_ID, name: 'Tono', role: 'cashier', pin: '7391' });
+    expect(tono.is_active).toBe(true);
+  });
+
+  it('Pemilik aktif terakhir tidak bisa dinonaktifkan atau dijadikan Kasir', async () => {
+    await expect(
+      saveStaff({ storeId: STORE_ID, staffId: 'pemilik', name: 'Pemilik', role: 'owner', isActive: false }),
+    ).rejects.toMatchObject({ code: 'PEMILIK_TERAKHIR' });
+    await expect(
+      saveStaff({ storeId: STORE_ID, staffId: 'pemilik', name: 'Pemilik', role: 'cashier' }),
+    ).rejects.toMatchObject({ code: 'PEMILIK_TERAKHIR' });
+    expect(await db.staff_pins.get('pemilik')).toMatchObject({ role: 'owner', is_active: true });
+
+    // Setelah ada Pemilik kedua, Pemilik pertama boleh dinonaktifkan.
+    await saveStaff({ storeId: STORE_ID, name: 'Ibu', role: 'owner', pin: '5566' });
+    const nonaktif = await saveStaff({ storeId: STORE_ID, staffId: 'pemilik', name: 'Pemilik', role: 'owner', isActive: false });
+    expect(nonaktif.is_active).toBe(false);
+  });
+
+  it('kasir boleh dinonaktifkan; staf toko lain tidak bisa diubah', async () => {
+    const nonaktif = await saveStaff({ storeId: STORE_ID, staffId: 'kasir', name: 'Kasir', role: 'cashier', isActive: false });
+    expect(nonaktif.is_active).toBe(false);
+
+    await expect(
+      saveStaff({ storeId: 'toko-lain', staffId: 'kasir', name: 'Kasir', role: 'cashier' }),
+    ).rejects.toMatchObject({ code: 'STAF_TIDAK_DITEMUKAN' });
+  });
+});
+
+describe('profil toko (updateStore)', () => {
+  const jpeg = (base64Length: number) => `data:image/jpeg;base64,${'A'.repeat(base64Length)}`;
+
+  beforeEach(async () => {
+    await db.stores.add({
+      id: STORE_ID,
+      owner_user_id: 'local',
+      name: 'Toko Uji',
+      address: 'Jl. Lama',
+      phone: '0811',
+      qris_image_data: null,
+      ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+      updated_at: '2026-12-04T03:00:00.000Z',
+    });
+  });
+
+  it('hanya mengubah field yang dikirim', async () => {
+    const updated = await updateStore({ storeId: STORE_ID, name: ' Dkriuk ', phone: ' 08123456789 ' });
+
+    expect(updated).toMatchObject({ name: 'Dkriuk', phone: '08123456789', address: 'Jl. Lama', qris_image_data: null });
+    expect(await db.stores.get(STORE_ID)).toEqual(updated);
+    expect(await queueRows('stores', STORE_ID)).toHaveLength(1);
+  });
+
+  it('komisi ojol 20% dipakai oleh order GoFood berikutnya', async () => {
+    await updateStore({ storeId: STORE_ID, ojolCommissionPercent: { gofood: 20, grabfood: 15, shopeefood: 0 } });
+    await db.menu_items.add({
+      id: 'paket',
+      store_id: STORE_ID,
+      category_id: 'k',
+      name: 'Paket',
+      price_direct: 15000,
+      price_ojol: 25000,
+      hpp: 9000,
+      variants: [],
+      sambal_options: [],
+      stock_links: [],
+      is_available: true,
+      updated_at: '2026-12-04T03:00:00.000Z',
+    });
+    await bukaKasir();
+
+    const order = await completeOrder({
+      storeId: STORE_ID,
+      channel: 'gofood',
+      paymentMethod: 'ojol',
+      cashierName: 'Budi',
+      lines: [{ menuItemId: 'paket', variantName: null, sambalOption: null, note: '', qty: 2 }],
+    });
+    expect(order.commission_amount).toBe(10000);
+  });
+
+  it('menolak persen di luar 0-100 atau pecahan, dan nama kosong', async () => {
+    for (const gofood of [-1, 101, 12.5, Number.NaN]) {
+      await expect(
+        updateStore({ storeId: STORE_ID, ojolCommissionPercent: { gofood, grabfood: 0, shopeefood: 0 } }),
+      ).rejects.toMatchObject({ code: 'PERSEN_TIDAK_VALID' });
+    }
+    await expect(updateStore({ storeId: STORE_ID, name: '  ' })).rejects.toMatchObject({ code: 'NAMA_KOSONG' });
+    expect((await db.stores.get(STORE_ID))?.ojol_commission_percent.gofood).toBe(0);
+  });
+
+  it('gambar QRIS: hanya DataURL JPEG di bawah batas ukuran; null menghapus gambar', async () => {
+    const terpasang = await updateStore({ storeId: STORE_ID, qrisImageData: jpeg(4000) });
+    expect(terpasang.qris_image_data).toBe(jpeg(4000));
+
+    for (const data of ['data:image/svg+xml;base64,AAAA', 'data:image/png;base64,AAAA', 'https://contoh.com/qris.jpg', jpeg(200_000)]) {
+      await expect(updateStore({ storeId: STORE_ID, qrisImageData: data })).rejects.toMatchObject({
+        code: 'GAMBAR_TIDAK_VALID',
+      });
+    }
+    expect((await db.stores.get(STORE_ID))?.qris_image_data).toBe(jpeg(4000));
+
+    expect((await updateStore({ storeId: STORE_ID, qrisImageData: null })).qris_image_data).toBeNull();
+  });
+
+  it('toko yang tidak ada ditolak', async () => {
+    await expect(updateStore({ storeId: 'tidak-ada', name: 'X' })).rejects.toMatchObject({ code: 'TOKO_TIDAK_DITEMUKAN' });
   });
 });

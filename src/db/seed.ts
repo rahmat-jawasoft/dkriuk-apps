@@ -1,10 +1,9 @@
-import { hashPin } from '../lib/crypto';
+import { DEFAULT_CASHIER_PIN, DEFAULT_OWNER_PIN, hashPin } from '../lib/crypto';
 import type { Category, MenuItem, MenuVariantOption, StaffPin, StockItem, Store } from '../types/models';
 import { enqueueSync } from './actions';
 import { db } from './dexie';
 
-export const DEFAULT_OWNER_PIN = '1234';
-export const DEFAULT_CASHIER_PIN = '0000';
+export { DEFAULT_CASHIER_PIN, DEFAULT_OWNER_PIN };
 export const LOCAL_OWNER_USER_ID = 'local';
 
 interface SeedRecords {

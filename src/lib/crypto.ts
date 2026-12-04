@@ -1,3 +1,7 @@
+/** PIN bawaan data contoh. Diketahui semua orang, jadi tidak boleh dipakai sebagai PIN baru. */
+export const DEFAULT_OWNER_PIN = '1234';
+export const DEFAULT_CASHIER_PIN = '0000';
+
 const PBKDF2_ITERATIONS = 100_000;
 const SALT_BYTES = 16;
 const HASH_BITS = 256;

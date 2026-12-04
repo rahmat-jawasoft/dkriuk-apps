@@ -9,19 +9,26 @@ import {
   roundQty,
   sumStockUsage,
 } from '../lib/calculations';
+import { DEFAULT_CASHIER_PIN, DEFAULT_OWNER_PIN, hashPin, isValidPinFormat, verifyPin } from '../lib/crypto';
 import { endOfLocalDay, startOfLocalDay } from '../lib/format';
 import type {
+  Category,
   Expense,
   ExpenseCategory,
   MenuItem,
+  MenuStockLink,
   MenuVariantOption,
+  OjolChannel,
   Order,
   OrderChannel,
   OrderLineItem,
   PaymentMethod,
   Shift,
+  StaffPin,
+  StaffRole,
   StockItem,
   StockMovement,
+  Store,
   SyncQueueItem,
 } from '../types/models';
 import { db } from './dexie';
@@ -41,7 +48,17 @@ export type ActionErrorCode =
   | 'MENU_TIDAK_TERSEDIA'
   | 'PILIHAN_TIDAK_VALID'
   | 'STOK_TIDAK_CUKUP'
-  | 'UANG_KURANG';
+  | 'UANG_KURANG'
+  | 'STOK_TIDAK_DITEMUKAN'
+  | 'KATEGORI_TIDAK_DITEMUKAN'
+  | 'MENU_TIDAK_DITEMUKAN'
+  | 'STAF_TIDAK_DITEMUKAN'
+  | 'PIN_TIDAK_VALID'
+  | 'PIN_TERLALU_MUDAH'
+  | 'PIN_SUDAH_DIPAKAI'
+  | 'PEMILIK_TERAKHIR'
+  | 'PERSEN_TIDAK_VALID'
+  | 'GAMBAR_TIDAK_VALID';
 
 /** Error dari aturan bisnis. `code` (sama dengan `message`) dipakai halaman untuk memilih pesan ke pengguna. */
 export class ActionError extends Error {
@@ -378,5 +395,383 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
     await db.orders.add(order);
     await enqueueSync('orders', order);
     return order;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6: stok bahan, kategori, menu, staf & PIN, dan profil toko
+// ---------------------------------------------------------------------------
+
+/** Jumlah stok: angka biasa, tidak negatif, dibulatkan ke 3 desimal. */
+function isValidQty(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
+export type AdjustStockInput =
+  | { stockItemId: string; reason: 'restock'; addQty: number; note?: string }
+  | { stockItemId: string; reason: 'adjustment'; newQty: number; note?: string };
+
+/**
+ * Restock (menambah `addQty`) atau Penyesuaian Stok (mengganti jumlah menjadi `newQty`, mis. hasil hitung fisik).
+ * Mengubah current_qty dan mencatat satu StockMovement dalam satu transaksi.
+ * Penyesuaian yang jumlahnya sama dengan stok sekarang tidak mencatat apa pun.
+ */
+export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
+  return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
+    const stock = await db.stock_items.get(input.stockItemId);
+    if (!stock) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+
+    let delta: number;
+    if (input.reason === 'restock') {
+      delta = isValidQty(input.addQty) ? roundQty(input.addQty) : 0;
+      if (delta <= 0) throw new ActionError('JUMLAH_TIDAK_VALID');
+    } else {
+      if (!isValidQty(input.newQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
+      delta = roundQty(roundQty(input.newQty) - stock.current_qty);
+      if (delta === 0) return stock;
+    }
+
+    const now = new Date().toISOString();
+    const updated: StockItem = { ...stock, current_qty: roundQty(stock.current_qty + delta), updated_at: now };
+    const movement: StockMovement = {
+      id: crypto.randomUUID(),
+      store_id: stock.store_id,
+      stock_item_id: stock.id,
+      delta_qty: delta,
+      reason: input.reason,
+      note: (input.note ?? '').trim(),
+      created_at: now,
+      updated_at: now,
+    };
+    await db.stock_items.put(updated);
+    await enqueueSync('stock_items', updated);
+    await db.stock_movements.add(movement);
+    await enqueueSync('stock_movements', movement);
+    return updated;
+  });
+}
+
+export interface SaveStockItemInput {
+  storeId: string;
+  /** Kosong = bahan stok baru. */
+  stockItemId?: string;
+  name: string;
+  unit: string;
+  minAlertQty: number;
+  /** Hanya untuk bahan baru; dicatat sebagai StockMovement 'restock' bercatatan "Stok awal". */
+  initialQty?: number;
+  isActive?: boolean;
+}
+
+/** Tambah bahan stok baru atau ubah nama, satuan, batas peringatan, dan status aktifnya. Jumlah stok tidak diubah di sini. */
+export async function saveStockItem(input: SaveStockItemInput): Promise<StockItem> {
+  const name = input.name.trim();
+  const unit = input.unit.trim();
+  if (name === '' || unit === '') throw new ActionError('NAMA_KOSONG');
+  if (!isValidQty(input.minAlertQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
+  const initialQty = input.initialQty ?? 0;
+  if (!isValidQty(initialQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
+
+  return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
+    const now = new Date().toISOString();
+
+    if (input.stockItemId) {
+      const existing = await db.stock_items.get(input.stockItemId);
+      if (!existing || existing.store_id !== input.storeId) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+      const updated: StockItem = {
+        ...existing,
+        name,
+        unit,
+        min_alert_qty: roundQty(input.minAlertQty),
+        is_active: input.isActive ?? existing.is_active,
+        updated_at: now,
+      };
+      await db.stock_items.put(updated);
+      await enqueueSync('stock_items', updated);
+      return updated;
+    }
+
+    const created: StockItem = {
+      id: crypto.randomUUID(),
+      store_id: input.storeId,
+      name,
+      unit,
+      current_qty: roundQty(initialQty),
+      min_alert_qty: roundQty(input.minAlertQty),
+      is_active: input.isActive ?? true,
+      updated_at: now,
+    };
+    await db.stock_items.add(created);
+    await enqueueSync('stock_items', created);
+    if (created.current_qty > 0) {
+      const movement: StockMovement = {
+        id: crypto.randomUUID(),
+        store_id: input.storeId,
+        stock_item_id: created.id,
+        delta_qty: created.current_qty,
+        reason: 'restock',
+        note: 'Stok awal',
+        created_at: now,
+        updated_at: now,
+      };
+      await db.stock_movements.add(movement);
+      await enqueueSync('stock_movements', movement);
+    }
+    return created;
+  });
+}
+
+export interface SaveCategoryInput {
+  storeId: string;
+  /** Kosong = kategori baru (ditaruh di urutan paling akhir). */
+  categoryId?: string;
+  name: string;
+  isActive?: boolean;
+}
+
+export async function saveCategory(input: SaveCategoryInput): Promise<Category> {
+  const name = input.name.trim();
+  if (name === '') throw new ActionError('NAMA_KOSONG');
+
+  return db.transaction('rw', [db.categories, db.sync_queue], async () => {
+    const now = new Date().toISOString();
+    let category: Category;
+
+    if (input.categoryId) {
+      const existing = await db.categories.get(input.categoryId);
+      if (!existing || existing.store_id !== input.storeId) throw new ActionError('KATEGORI_TIDAK_DITEMUKAN');
+      category = { ...existing, name, is_active: input.isActive ?? existing.is_active, updated_at: now };
+    } else {
+      const siblings = await db.categories.where('store_id').equals(input.storeId).toArray();
+      category = {
+        id: crypto.randomUUID(),
+        store_id: input.storeId,
+        name,
+        sort_order: siblings.reduce((max, item) => Math.max(max, item.sort_order), 0) + 1,
+        is_active: input.isActive ?? true,
+        updated_at: now,
+      };
+    }
+    await db.categories.put(category);
+    await enqueueSync('categories', category);
+    return category;
+  });
+}
+
+export interface SaveMenuInput {
+  storeId: string;
+  /** Kosong = menu baru. */
+  menuId?: string;
+  categoryId: string;
+  name: string;
+  priceDirect: number;
+  priceOjol: number;
+  hpp: number;
+  variants: MenuVariantOption[];
+  sambalOptions: string[];
+  stockLinks: MenuStockLink[];
+  isAvailable: boolean;
+}
+
+function hasDuplicates(values: string[]): boolean {
+  return new Set(values.map((value) => value.toLowerCase())).size !== values.length;
+}
+
+/** Tambah atau ubah menu: harga, modal per porsi, pilihan potongan & sambal, dan bahan stok yang berkurang. */
+export async function saveMenu(input: SaveMenuInput): Promise<MenuItem> {
+  const name = input.name.trim();
+  if (name === '') throw new ActionError('NAMA_KOSONG');
+  if (!isValidMoney(input.priceDirect) || !isValidMoney(input.priceOjol) || !isValidMoney(input.hpp)) {
+    throw new ActionError('NOMINAL_TIDAK_VALID');
+  }
+
+  const variants = input.variants.map((variant) => ({ ...variant, name: variant.name.trim() }));
+  const sambalOptions = input.sambalOptions.map((option) => option.trim());
+  if (variants.some((variant) => variant.name === '') || hasDuplicates(variants.map((variant) => variant.name))) {
+    throw new ActionError('PILIHAN_TIDAK_VALID');
+  }
+  if (sambalOptions.some((option) => option === '') || hasDuplicates(sambalOptions)) {
+    throw new ActionError('PILIHAN_TIDAK_VALID');
+  }
+  for (const variant of variants) {
+    // Tambahan harga boleh negatif (potongan lebih murah), tapi harga dan modal akhirnya tidak boleh minus.
+    if (
+      !Number.isSafeInteger(variant.price_delta) ||
+      !Number.isSafeInteger(variant.hpp_delta) ||
+      input.priceDirect + variant.price_delta < 0 ||
+      input.priceOjol + variant.price_delta < 0 ||
+      input.hpp + variant.hpp_delta < 0
+    ) {
+      throw new ActionError('NOMINAL_TIDAK_VALID');
+    }
+  }
+
+  const stockLinks = input.stockLinks.map((link) => ({ stock_item_id: link.stock_item_id, qty: roundQty(link.qty) }));
+  if (stockLinks.some((link) => !Number.isFinite(link.qty) || link.qty <= 0)) throw new ActionError('JUMLAH_TIDAK_VALID');
+  if (hasDuplicates(stockLinks.map((link) => link.stock_item_id))) throw new ActionError('JUMLAH_TIDAK_VALID');
+
+  return db.transaction('rw', [db.menu_items, db.categories, db.stock_items, db.sync_queue], async () => {
+    const category = await db.categories.get(input.categoryId);
+    if (!category || category.store_id !== input.storeId) throw new ActionError('KATEGORI_TIDAK_DITEMUKAN');
+    for (const link of stockLinks) {
+      const stock = await db.stock_items.get(link.stock_item_id);
+      if (!stock || stock.store_id !== input.storeId) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+    }
+
+    let id = input.menuId;
+    if (id) {
+      const existing = await db.menu_items.get(id);
+      if (!existing || existing.store_id !== input.storeId) throw new ActionError('MENU_TIDAK_DITEMUKAN');
+    } else {
+      id = crypto.randomUUID();
+    }
+
+    const menu: MenuItem = {
+      id,
+      store_id: input.storeId,
+      category_id: category.id,
+      name,
+      price_direct: input.priceDirect,
+      price_ojol: input.priceOjol,
+      hpp: input.hpp,
+      variants,
+      sambal_options: sambalOptions,
+      stock_links: stockLinks,
+      is_available: input.isAvailable,
+      updated_at: new Date().toISOString(),
+    };
+    await db.menu_items.put(menu);
+    await enqueueSync('menu_items', menu);
+    return menu;
+  });
+}
+
+export interface SaveStaffInput {
+  storeId: string;
+  /** Kosong = staf baru (PIN wajib diisi). */
+  staffId?: string;
+  name: string;
+  role: StaffRole;
+  isActive?: boolean;
+  /** PIN baru 4-6 digit. Kosong saat mengubah staf lama = PIN tidak diganti. */
+  pin?: string;
+}
+
+/**
+ * Tambah staf, ubah nama/peran, ganti PIN, atau nonaktifkan.
+ * PIN baru disimpan sebagai hash dengan must_change_pin false. PIN bawaan (1234, 0000) dan PIN yang
+ * sudah dipakai staf aktif lain ditolak, supaya kasir tidak pernah memegang PIN yang sama dengan Pemilik.
+ * Pemilik aktif terakhir tidak bisa dinonaktifkan atau dijadikan Kasir, supaya halaman Pemilik tetap bisa dibuka.
+ */
+export async function saveStaff(input: SaveStaffInput): Promise<StaffPin> {
+  const name = input.name.trim();
+  if (name === '') throw new ActionError('NAMA_KOSONG');
+
+  const existing = input.staffId ? await db.staff_pins.get(input.staffId) : undefined;
+  if (input.staffId && (!existing || existing.store_id !== input.storeId)) throw new ActionError('STAF_TIDAK_DITEMUKAN');
+
+  // Hash PIN (Web Crypto) dihitung di luar transaksi Dexie; menunggunya di dalam transaksi menutup transaksinya.
+  let pinHash = existing?.pin_hash;
+  let mustChangePin = existing?.must_change_pin ?? false;
+  if (input.pin !== undefined && input.pin !== '') {
+    if (!isValidPinFormat(input.pin)) throw new ActionError('PIN_TIDAK_VALID');
+    if (input.pin === DEFAULT_OWNER_PIN || input.pin === DEFAULT_CASHIER_PIN) throw new ActionError('PIN_TERLALU_MUDAH');
+    const others = await db.staff_pins
+      .where('store_id')
+      .equals(input.storeId)
+      .filter((staff) => staff.is_active && staff.id !== input.staffId)
+      .toArray();
+    for (const other of others) {
+      if (await verifyPin(input.pin, other.pin_hash)) throw new ActionError('PIN_SUDAH_DIPAKAI');
+    }
+    pinHash = await hashPin(input.pin);
+    mustChangePin = false;
+  }
+  if (!pinHash) throw new ActionError('PIN_TIDAK_VALID');
+  const finalPinHash = pinHash;
+
+  return db.transaction('rw', [db.staff_pins, db.sync_queue], async () => {
+    const current = input.staffId ? await db.staff_pins.get(input.staffId) : undefined;
+    const isActive = input.isActive ?? current?.is_active ?? true;
+
+    if (current && current.is_active && current.role === 'owner' && (input.role !== 'owner' || !isActive)) {
+      const otherActiveOwners = await db.staff_pins
+        .where('store_id')
+        .equals(input.storeId)
+        .filter((staff) => staff.is_active && staff.role === 'owner' && staff.id !== current.id)
+        .count();
+      if (otherActiveOwners === 0) throw new ActionError('PEMILIK_TERAKHIR');
+    }
+
+    const staff: StaffPin = {
+      id: current?.id ?? crypto.randomUUID(),
+      store_id: input.storeId,
+      name,
+      role: input.role,
+      pin_hash: finalPinHash,
+      must_change_pin: mustChangePin,
+      is_active: isActive,
+      updated_at: new Date().toISOString(),
+    };
+    await db.staff_pins.put(staff);
+    await enqueueSync('staff_pins', staff);
+    return staff;
+  });
+}
+
+/** Batas panjang DataURL gambar QRIS: 100KB data biner ~ 136.600 karakter base64. */
+const QRIS_DATA_URL_PREFIX = 'data:image/jpeg;base64,';
+const QRIS_DATA_URL_MAX_LENGTH = QRIS_DATA_URL_PREFIX.length + Math.ceil((100 * 1024) / 3) * 4;
+const OJOL_CHANNEL_KEYS: OjolChannel[] = ['gofood', 'grabfood', 'shopeefood'];
+
+export interface UpdateStoreInput {
+  storeId: string;
+  name?: string;
+  address?: string;
+  phone?: string;
+  /** Persen bulat 0-100 per aplikasi ojol. */
+  ojolCommissionPercent?: Record<OjolChannel, number>;
+  /** DataURL JPEG hasil compressQrisImage, atau null untuk menghapus gambar. */
+  qrisImageData?: string | null;
+}
+
+/** Ubah profil toko, persen komisi ojol, atau gambar QRIS. Field yang tidak dikirim tidak berubah. */
+export async function updateStore(input: UpdateStoreInput): Promise<Store> {
+  if (input.name !== undefined && input.name.trim() === '') throw new ActionError('NAMA_KOSONG');
+  if (input.ojolCommissionPercent !== undefined) {
+    for (const channel of OJOL_CHANNEL_KEYS) {
+      const percent = input.ojolCommissionPercent[channel];
+      if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new ActionError('PERSEN_TIDAK_VALID');
+    }
+  }
+  if (input.qrisImageData !== undefined && input.qrisImageData !== null) {
+    const data = input.qrisImageData;
+    if (!data.startsWith(QRIS_DATA_URL_PREFIX) || data.length > QRIS_DATA_URL_MAX_LENGTH) {
+      throw new ActionError('GAMBAR_TIDAK_VALID');
+    }
+  }
+
+  return db.transaction('rw', [db.stores, db.sync_queue], async () => {
+    const store = await db.stores.get(input.storeId);
+    if (!store) throw new ActionError('TOKO_TIDAK_DITEMUKAN');
+
+    const updated: Store = {
+      ...store,
+      name: input.name !== undefined ? input.name.trim() : store.name,
+      address: input.address !== undefined ? input.address.trim() : store.address,
+      phone: input.phone !== undefined ? input.phone.trim() : store.phone,
+      ojol_commission_percent: input.ojolCommissionPercent
+        ? {
+            gofood: input.ojolCommissionPercent.gofood,
+            grabfood: input.ojolCommissionPercent.grabfood,
+            shopeefood: input.ojolCommissionPercent.shopeefood,
+          }
+        : store.ojol_commission_percent,
+      qris_image_data: input.qrisImageData !== undefined ? input.qrisImageData : store.qris_image_data,
+      updated_at: new Date().toISOString(),
+    };
+    await db.stores.put(updated);
+    await enqueueSync('stores', updated);
+    return updated;
   });
 }
