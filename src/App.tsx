@@ -24,7 +24,10 @@ function MainApp() {
       onTabChange={setScreen}
       onOpenSettings={() => setScreen('settings')}
     >
-      {screen === 'pos' && <PosPage />}
+      {/* Layar Kasir tetap terpasang (hanya disembunyikan) supaya keranjang tidak hilang saat pindah tab. */}
+      <div hidden={screen !== 'pos'}>
+        <PosPage onGoToShift={() => setScreen('shift')} />
+      </div>
       {screen === 'shift' && <ShiftPage />}
       {screen === 'expenses' && <ExpensesPage />}
       {screen === 'inventory' && <InventoryPage />}

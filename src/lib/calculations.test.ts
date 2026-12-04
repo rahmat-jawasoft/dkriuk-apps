@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuItem, MenuVariantOption, Store } from '../types/models';
 import {
+  applyStockUsage,
+  roundQty,
+  sumStockUsage,
   buildCartKey,
   buildOrderNumber,
   calculateCashDiff,
@@ -110,6 +113,42 @@ describe('getAvailablePortions', () => {
     expect(
       isMenuSoldOut({ stock_links: [{ stock_item_id: 'tidak-ada', qty: 1 }], is_available: true }, stock),
     ).toBe(true);
+  });
+});
+
+describe('sumStockUsage & applyStockUsage', () => {
+  const ayam = { stock_item_id: 'ayam', qty: 1 };
+  const box = { stock_item_id: 'box', qty: 1 };
+
+  it('menjumlahkan pemakaian stok dari semua baris', () => {
+    const usage = sumStockUsage([
+      { qty: 2, stock_links: [ayam, box] },
+      { qty: 3, stock_links: [ayam] },
+      { qty: 5, stock_links: [] },
+    ]);
+    expect([...usage]).toEqual([
+      ['ayam', 5],
+      ['box', 2],
+    ]);
+  });
+
+  it('pemakaian pecahan tidak meninggalkan sisa pembulatan (3 x 0,1 kg = 0,3)', () => {
+    const usage = sumStockUsage([{ qty: 3, stock_links: [{ stock_item_id: 'tepung', qty: 0.1 }] }]);
+    expect(usage.get('tepung')).toBe(0.3);
+    expect(roundQty(0.1 + 0.2)).toBe(0.3);
+  });
+
+  it('applyStockUsage mengurangi stok tanpa mengubah daftar aslinya', () => {
+    const stock = new Map([
+      ['ayam', { current_qty: 5, is_active: true }],
+      ['box', { current_qty: 2, is_active: true }],
+    ]);
+    const remaining = applyStockUsage(stock, new Map([['ayam', 4]]));
+
+    expect(remaining.get('ayam')?.current_qty).toBe(1);
+    expect(remaining.get('box')?.current_qty).toBe(2);
+    expect(stock.get('ayam')?.current_qty).toBe(5);
+    expect(getAvailablePortions({ stock_links: [ayam, box] }, remaining)).toBe(1);
   });
 });
 

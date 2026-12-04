@@ -1,6 +1,7 @@
 import type {
   Expense,
   MenuItem,
+  MenuStockLink,
   MenuVariantOption,
   OjolChannel,
   Order,
@@ -71,6 +72,38 @@ export function getAvailablePortions(
     portions = Math.min(portions, Math.floor(available / link.qty + FLOAT_EPSILON));
   }
   return Math.max(0, portions);
+}
+
+/** Jumlah stok dibulatkan ke 3 angka desimal (sama dengan NUMERIC(12,3) di PostgreSQL). */
+export function roundQty(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** Total stok yang terpakai per stock item: jumlah `qty * link.qty` dari semua baris. */
+export function sumStockUsage(
+  lines: readonly { qty: number; stock_links: readonly MenuStockLink[] }[],
+): Map<string, number> {
+  const usage = new Map<string, number>();
+  for (const line of lines) {
+    for (const link of line.stock_links) {
+      if (link.qty <= 0) continue;
+      usage.set(link.stock_item_id, roundQty((usage.get(link.stock_item_id) ?? 0) + line.qty * link.qty));
+    }
+  }
+  return usage;
+}
+
+/** Salinan daftar stok dengan current_qty dikurangi pemakaian (mis. isi keranjang yang belum dibayar). */
+export function applyStockUsage<T extends { current_qty: number }>(
+  stockItemsById: ReadonlyMap<string, T>,
+  usage: ReadonlyMap<string, number>,
+): Map<string, T> {
+  const remaining = new Map(stockItemsById);
+  for (const [stockItemId, usedQty] of usage) {
+    const stock = remaining.get(stockItemId);
+    if (stock) remaining.set(stockItemId, { ...stock, current_qty: roundQty(stock.current_qty - usedQty) });
+  }
+  return remaining;
 }
 
 /** Menu berlabel "Habis" jika dinonaktifkan atau porsi tersedia 0. */

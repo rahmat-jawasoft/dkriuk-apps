@@ -1,3 +1,21 @@
+import type { OrderChannel, PaymentMethod } from '../types/models';
+
+/** Nama saluran penjualan yang tampil di layar dan struk. */
+export const CHANNEL_LABELS: Record<OrderChannel, string> = {
+  dine_in: 'Makan Sini',
+  takeaway: 'Bungkus',
+  gofood: 'GoFood',
+  grabfood: 'GrabFood',
+  shopeefood: 'ShopeeFood',
+};
+
+/** Nama metode bayar yang tampil di layar dan struk. */
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: 'Tunai',
+  qris: 'QRIS',
+  ojol: 'Ojol',
+};
+
 const rupiahFormatter = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 
 const tanggalFormatter = new Intl.DateTimeFormat('id-ID', {

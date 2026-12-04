@@ -1,15 +1,615 @@
-import { Construction } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ArrowRight, Minus, Plus, Search, ShoppingCart, Trash, Wallet, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { CheckoutModal } from '../components/CheckoutModal';
+import { useToast } from '../components/Toast';
+import { VariantModal, type VariantSelection } from '../components/VariantModal';
+import { WelcomeChecklist } from '../components/WelcomeChecklist';
+import { useSession } from '../context/SessionContext';
+import { ActionError, completeOrder, getOpenShift, type ActionErrorCode } from '../db/actions';
+import { db } from '../db/dexie';
+import {
+  applyStockUsage,
+  buildCartKey,
+  getAvailablePortions,
+  getUnitPrice,
+  isMenuSoldOut,
+  isOjolChannel,
+  sumStockUsage,
+} from '../lib/calculations';
+import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
+import type { Category, MenuItem, OrderChannel, PaymentMethod, StockItem } from '../types/models';
 
-/** Halaman kosong sementara. Layar Kasir dikerjakan di Phase 3. */
-export function PosPage() {
+const CHANNELS: OrderChannel[] = ['dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood'];
+const ALL_CATEGORIES = 'all';
+
+const NO_CATEGORIES: Category[] = [];
+const NO_MENUS: MenuItem[] = [];
+const NO_STOCK: StockItem[] = [];
+
+const ORDER_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
+  SHIFT_BELUM_DIBUKA: 'Kasir belum dibuka. Buka kasir dulu.',
+  STOK_TIDAK_CUKUP: 'Stok tidak cukup. Kurangi jumlah pesanan.',
+  MENU_TIDAK_TERSEDIA: 'Ada menu yang sudah tidak tersedia.',
+  PILIHAN_TIDAK_VALID: 'Pilihan potongan atau sambal sudah berubah. Hapus lalu pilih lagi.',
+  UANG_KURANG: 'Uang yang diterima masih kurang.',
+  KERANJANG_KOSONG: 'Keranjang masih kosong.',
+};
+
+/** Satu baris keranjang. Harga tidak disimpan di sini: dihitung dari menu dan saluran yang sedang dipilih. */
+interface CartLine {
+  id: string;
+  menuItemId: string;
+  variantName: string | null;
+  sambalOption: string | null;
+  note: string;
+  qty: number;
+}
+
+interface PricedLine extends CartLine {
+  menu: MenuItem;
+  unitPrice: number;
+  subtotal: number;
+}
+
+function cartKeyOf(line: CartLine): string {
+  return buildCartKey(line.menuItemId, line.variantName, line.sambalOption, line.note);
+}
+
+/** Menggabungkan baris yang menu, varian, sambal, dan catatannya sama. */
+function mergeDuplicateLines(lines: CartLine[]): CartLine[] {
+  const byKey = new Map<string, CartLine>();
+  for (const line of lines) {
+    const key = cartKeyOf(line);
+    const existing = byKey.get(key);
+    byKey.set(key, existing ? { ...existing, qty: existing.qty + line.qty } : line);
+  }
+  return [...byKey.values()];
+}
+
+interface MenuCardProps {
+  menu: MenuItem;
+  price: number;
+  /** Porsi yang masih bisa ditambahkan (sudah dikurangi isi keranjang); null = tidak melacak stok. */
+  portions: number | null;
+  isSoldOut: boolean;
+  isLowStock: boolean;
+  qtyInCart: number;
+  onTap: () => void;
+}
+
+function MenuCard({ menu, price, portions, isSoldOut, isLowStock, qtyInCart, onTap }: MenuCardProps) {
+  let badge: { text: string; style: string } | null = null;
+  if (isSoldOut) badge = { text: 'Habis', style: 'bg-red-50 text-red-700 border-red-200' };
+  else if (portions !== null) {
+    badge = {
+      text: `Stok: ${portions}`,
+      style: isLowStock ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-stone-100 text-stone-700 border-stone-200',
+    };
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onTap}
+      disabled={isSoldOut}
+      className={`flex min-h-28 flex-col rounded-2xl border bg-white p-3 text-left shadow-xs transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${
+        qtyInCart > 0 ? 'border-orange-600' : 'border-stone-200'
+      }`}
+    >
+      <span className="flex min-h-6 w-full items-start justify-between gap-1">
+        {qtyInCart > 0 ? (
+          <span className="rounded-full bg-orange-600 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">
+            {qtyInCart}x<span className="sr-only"> di keranjang</span>
+          </span>
+        ) : (
+          <span />
+        )}
+        {badge && (
+          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${badge.style}`}>
+            {badge.text}
+          </span>
+        )}
+      </span>
+      <span className="mt-1 line-clamp-2 font-semibold">{menu.name}</span>
+      <span className="mt-auto pt-2 text-base font-bold tabular-nums text-orange-600">{formatRupiah(price)}</span>
+    </button>
+  );
+}
+
+interface CartDrawerProps {
+  lines: PricedLine[];
+  total: number;
+  canIncrease: (line: PricedLine) => boolean;
+  onChangeQty: (lineId: string, delta: number) => void;
+  onRemove: (lineId: string) => void;
+  onChangeNote: (lineId: string, note: string) => void;
+  onNoteDone: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}
+
+function CartDrawer({
+  lines,
+  total,
+  canIncrease,
+  onChangeQty,
+  onRemove,
+  onChangeNote,
+  onNoteDone,
+  onClear,
+  onClose,
+}: CartDrawerProps) {
+  const titleId = useId();
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(event) => event.stopPropagation()}
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id={titleId} className="text-lg font-bold">
+            Keranjang
+          </h2>
+          <button
+            type="button"
+            aria-label="Tutup"
+            onClick={onClose}
+            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
+          >
+            <X size={22} aria-hidden="true" />
+          </button>
+        </div>
+
+        <ul className="mt-2 divide-y divide-stone-200">
+          {lines.map((line) => {
+            const options = [line.variantName, line.sambalOption].filter(Boolean).join(' • ');
+            return (
+              <li key={line.id} className="py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold break-words">{line.menu.name}</p>
+                    {options !== '' && <p className="text-sm text-stone-600">{options}</p>}
+                    <p className="text-sm tabular-nums text-stone-600">{formatRupiah(line.unitPrice)} / porsi</p>
+                  </div>
+                  <p className="shrink-0 font-bold tabular-nums">{formatRupiah(line.subtotal)}</p>
+                </div>
+
+                <input
+                  type="text"
+                  value={line.note}
+                  onChange={(event) => onChangeNote(line.id, event.target.value)}
+                  onBlur={onNoteDone}
+                  maxLength={60}
+                  autoComplete="off"
+                  aria-label={`Catatan untuk ${line.menu.name}`}
+                  placeholder="Tambah catatan (boleh kosong)"
+                  className="mt-2 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200"
+                />
+
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onRemove(line.id)}
+                    aria-label={`Hapus ${line.menu.name}`}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl px-3 text-sm font-medium text-red-700 hover:bg-red-50"
+                  >
+                    <Trash size={18} aria-hidden="true" />
+                    Hapus
+                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      aria-label={`Kurangi ${line.menu.name}`}
+                      onClick={() => onChangeQty(line.id, -1)}
+                      className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200"
+                    >
+                      <Minus size={20} aria-hidden="true" />
+                    </button>
+                    <span className="w-8 text-center text-lg font-bold tabular-nums">{line.qty}</span>
+                    <button
+                      type="button"
+                      aria-label={`Tambah ${line.menu.name}`}
+                      onClick={() => onChangeQty(line.id, 1)}
+                      disabled={!canIncrease(line)}
+                      className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                    >
+                      <Plus size={20} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="mt-2 flex items-center justify-between gap-3 border-t border-stone-200 pt-3">
+          <span className="font-semibold">Total</span>
+          <span className="text-xl font-bold tabular-nums">{formatRupiah(total)}</span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={onClear}
+            className="min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
+          >
+            Kosongkan
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-xl bg-orange-600 px-4 font-semibold text-white hover:bg-orange-700"
+          >
+            Selesai
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface PosPageProps {
+  /** Pindah ke tab Shift (dipakai tombol "Buka Kasir Sekarang"). */
+  onGoToShift: () => void;
+}
+
+export function PosPage({ onGoToShift }: PosPageProps) {
+  const { store, activeStaff } = useSession();
+  const { showToast } = useToast();
+
+  const [channel, setChannel] = useState<OrderChannel>('dine_in');
+  const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
+  const [search, setSearch] = useState('');
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [variantMenu, setVariantMenu] = useState<MenuItem | null>(null);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+
+  // undefined = masih membaca Dexie, null = kasir belum dibuka.
+  const openShift = useLiveQuery(async () => (await getOpenShift(store.id)) ?? null, [store.id]);
+  const categories = useLiveQuery(
+    () =>
+      db.categories
+        .where('store_id')
+        .equals(store.id)
+        .filter((category) => category.is_active)
+        .sortBy('sort_order'),
+    [store.id],
+    NO_CATEGORIES,
+  );
+  const menus = useLiveQuery(() => db.menu_items.where('store_id').equals(store.id).toArray(), [store.id], NO_MENUS);
+  const stockItems = useLiveQuery(
+    () => db.stock_items.where('store_id').equals(store.id).toArray(),
+    [store.id],
+    NO_STOCK,
+  );
+
+  const menuById = useMemo(() => new Map(menus.map((menu) => [menu.id, menu])), [menus]);
+  const stockById = useMemo(() => new Map(stockItems.map((stock) => [stock.id, stock])), [stockItems]);
+
+  // Baris yang menunya sudah dihapus atau dinonaktifkan tidak ikut dihitung maupun dibayar.
+  const pricedLines = useMemo<PricedLine[]>(
+    () =>
+      cart.flatMap((line) => {
+        const menu = menuById.get(line.menuItemId);
+        if (!menu || !menu.is_available) return [];
+        const variant = menu.variants.find((option) => option.name === line.variantName) ?? null;
+        const unitPrice = getUnitPrice(menu, channel, variant);
+        return [{ ...line, menu, unitPrice, subtotal: unitPrice * line.qty }];
+      }),
+    [cart, menuById, channel],
+  );
+
+  // Stok yang tersisa setelah dikurangi isi keranjang, supaya keranjang tidak bisa melebihi stok.
+  const remainingStockById = useMemo(
+    () =>
+      applyStockUsage(
+        stockById,
+        sumStockUsage(pricedLines.map((line) => ({ qty: line.qty, stock_links: line.menu.stock_links }))),
+      ),
+    [stockById, pricedLines],
+  );
+
+  const totalItems = pricedLines.reduce((sum, line) => sum + line.qty, 0);
+  const total = pricedLines.reduce((sum, line) => sum + line.subtotal, 0);
+  const qtyInCartByMenu = new Map<string, number>();
+  for (const line of pricedLines) {
+    qtyInCartByMenu.set(line.menuItemId, (qtyInCartByMenu.get(line.menuItemId) ?? 0) + line.qty);
+  }
+
+  const hasOpenShift = openShift != null;
+  const canPay = hasOpenShift && totalItems > 0;
+
+  const keyword = search.trim().toLowerCase();
+  const visibleMenus = menus
+    .filter((menu) => categoryId === ALL_CATEGORIES || menu.category_id === categoryId)
+    .filter((menu) => keyword === '' || menu.name.toLowerCase().includes(keyword))
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+
+  useEffect(() => {
+    if (pricedLines.length === 0) {
+      setIsCartOpen(false);
+      setIsCheckoutOpen(false);
+    }
+  }, [pricedLines.length]);
+
+  function remainingPortions(menu: MenuItem): number | null {
+    return getAvailablePortions(menu, remainingStockById);
+  }
+
+  function addToCart(menu: MenuItem, selection: VariantSelection) {
+    const portions = remainingPortions(menu);
+    if (portions !== null && portions < selection.qty) {
+      showToast(`Stok ${menu.name} tidak cukup.`, 'error');
+      return;
+    }
+    setCart((current) =>
+      mergeDuplicateLines([
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          menuItemId: menu.id,
+          variantName: selection.variantName,
+          sambalOption: selection.sambalOption,
+          note: selection.note,
+          qty: selection.qty,
+        },
+      ]),
+    );
+  }
+
+  function handleMenuTap(menu: MenuItem) {
+    const portions = remainingPortions(menu);
+    if (portions !== null && portions <= 0) {
+      showToast(`Stok ${menu.name} sudah masuk keranjang semua.`, 'error');
+      return;
+    }
+    if (menu.variants.length > 0 || menu.sambal_options.length > 0) setVariantMenu(menu);
+    else addToCart(menu, { variantName: null, sambalOption: null, note: '', qty: 1 });
+  }
+
+  function changeQty(lineId: string, delta: number) {
+    setCart((current) =>
+      current.flatMap((line) => {
+        if (line.id !== lineId) return [line];
+        const qty = line.qty + delta;
+        return qty > 0 ? [{ ...line, qty }] : [];
+      }),
+    );
+  }
+
+  async function handleConfirmPayment(paymentMethod: PaymentMethod, cashReceived: number): Promise<boolean> {
+    try {
+      const order = await completeOrder({
+        storeId: store.id,
+        channel,
+        paymentMethod,
+        cashReceived,
+        cashierName: activeStaff?.name ?? '-',
+        lines: pricedLines.map((line) => ({
+          menuItemId: line.menuItemId,
+          variantName: line.variantName,
+          sambalOption: line.sambalOption,
+          note: line.note,
+          qty: line.qty,
+        })),
+      });
+      setCart([]);
+      setIsCheckoutOpen(false);
+      setIsCartOpen(false);
+      showToast(`Pesanan ${order.order_number} tersimpan!`);
+      return true;
+    } catch (error) {
+      const message = error instanceof ActionError ? ORDER_ERROR_MESSAGES[error.code] : undefined;
+      if (!message) console.error('Gagal menyimpan pesanan', error);
+      showToast(message ?? 'Gagal menyimpan pesanan. Coba lagi.', 'error');
+      return false;
+    }
+  }
+
   return (
     <div className="pb-36">
-      <h2 className="text-xl font-bold">Kasir</h2>
-      <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
-        <Construction size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-        <p className="mt-3 font-semibold">Segera hadir</p>
-        <p className="mt-1 text-sm text-stone-600">Di sini nanti Anda mencatat pesanan pembeli.</p>
+      <WelcomeChecklist />
+
+      {openShift === null && (
+        <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+          <div className="flex items-start gap-3">
+            <Wallet size={24} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-bold">Kasir belum dibuka</p>
+              <p className="text-sm">Buka kasir dulu supaya pesanan bisa dibayar.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onGoToShift}
+            className="mt-3 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98]"
+          >
+            Buka Kasir Sekarang
+          </button>
+        </div>
+      )}
+
+      <div role="radiogroup" aria-label="Saluran penjualan" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        {CHANNELS.map((key) => {
+          const isSelected = key === channel;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              onClick={() => setChannel(key)}
+              className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold whitespace-nowrap ${
+                isSelected
+                  ? isOjolChannel(key)
+                    ? 'border-sky-200 bg-sky-50 text-sky-700'
+                    : 'border-orange-600 bg-orange-600 text-white'
+                  : 'border-stone-200 bg-white text-stone-800'
+              }`}
+            >
+              {CHANNEL_LABELS[key]}
+            </button>
+          );
+        })}
       </div>
+      {isOjolChannel(channel) && (
+        <p className="mt-2 inline-flex rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
+          Harga Ojol Aktif
+        </p>
+      )}
+
+      <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-600 focus-within:ring-2 focus-within:ring-orange-200">
+        <Search size={20} className="shrink-0 text-stone-500" aria-hidden="true" />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          aria-label="Cari menu"
+          placeholder="Cari menu..."
+          autoComplete="off"
+          className="w-full min-w-0 bg-transparent py-2 text-base text-stone-900 outline-none placeholder:text-stone-400"
+        />
+      </div>
+
+      <div role="tablist" aria-label="Kategori menu" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
+        {[{ id: ALL_CATEGORIES, name: 'Semua' }, ...categories].map((category) => {
+          const isSelected = category.id === categoryId;
+          return (
+            <button
+              key={category.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setCategoryId(category.id)}
+              className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
+                isSelected ? 'bg-stone-900 text-white' : 'bg-stone-100 text-stone-800'
+              }`}
+            >
+              {category.name}
+            </button>
+          );
+        })}
+      </div>
+
+      {visibleMenus.length === 0 ? (
+        <div className="mt-3 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
+          <Search size={40} className="mx-auto text-stone-400" aria-hidden="true" />
+          <p className="mt-3 font-semibold">Menu tidak ditemukan</p>
+          <p className="mt-1 text-sm text-stone-600">Coba kata lain atau lihat semua kategori.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setCategoryId(ALL_CATEGORIES);
+            }}
+            className="mt-4 min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
+          >
+            Tampilkan Semua Menu
+          </button>
+        </div>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {visibleMenus.map((menu) => (
+            <MenuCard
+              key={menu.id}
+              menu={menu}
+              price={getUnitPrice(menu, channel)}
+              portions={remainingPortions(menu)}
+              isSoldOut={isMenuSoldOut(menu, stockById)}
+              isLowStock={menu.stock_links.some((link) => {
+                const remaining = remainingStockById.get(link.stock_item_id);
+                return !remaining || remaining.current_qty <= remaining.min_alert_qty;
+              })}
+              qtyInCart={qtyInCartByMenu.get(menu.id) ?? 0}
+              onTap={() => handleMenuTap(menu)}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="fixed right-0 bottom-16 left-0 z-20 mx-auto max-w-lg px-3 pb-2">
+        <div className="flex items-center gap-2 rounded-2xl bg-stone-900 p-2 text-white shadow-lg">
+          <button
+            type="button"
+            onClick={() => setIsCartOpen(true)}
+            disabled={totalItems === 0}
+            aria-label={
+              totalItems > 0 ? `Keranjang: ${totalItems} item, ${formatRupiah(total)}. Ketuk untuk ubah` : 'Keranjang kosong'
+            }
+            className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left"
+          >
+            <ShoppingCart size={22} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block truncate font-bold tabular-nums">
+                {totalItems > 0 ? `${totalItems} Item • ${formatRupiah(total)}` : 'Keranjang kosong'}
+              </span>
+              <span className="block truncate text-xs text-stone-300">
+                {totalItems > 0 ? 'Ketuk untuk ubah pesanan' : 'Ketuk menu untuk menambah'}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCheckoutOpen(true)}
+            disabled={!canPay}
+            className="inline-flex min-h-12 shrink-0 items-center gap-1 rounded-xl bg-orange-600 px-5 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+          >
+            Bayar
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {variantMenu && (
+        <VariantModal
+          menu={variantMenu}
+          channel={channel}
+          maxQty={remainingPortions(variantMenu)}
+          onAdd={(selection) => {
+            addToCart(variantMenu, selection);
+            setVariantMenu(null);
+          }}
+          onClose={() => setVariantMenu(null)}
+        />
+      )}
+
+      {isCartOpen && pricedLines.length > 0 && (
+        <CartDrawer
+          lines={pricedLines}
+          total={total}
+          canIncrease={(line) => {
+            const portions = remainingPortions(line.menu);
+            return portions === null || portions > 0;
+          }}
+          onChangeQty={changeQty}
+          onRemove={(lineId) => setCart((current) => current.filter((line) => line.id !== lineId))}
+          onChangeNote={(lineId, note) =>
+            setCart((current) => current.map((line) => (line.id === lineId ? { ...line, note } : line)))
+          }
+          onNoteDone={() =>
+            setCart((current) => mergeDuplicateLines(current.map((line) => ({ ...line, note: line.note.trim() }))))
+          }
+          onClear={() => setCart([])}
+          onClose={() => setIsCartOpen(false)}
+        />
+      )}
+
+      {isCheckoutOpen && canPay && (
+        <CheckoutModal
+          total={total}
+          itemCount={totalItems}
+          channel={channel}
+          qrisImageData={store.qris_image_data}
+          onConfirm={handleConfirmPayment}
+          onClose={() => setIsCheckoutOpen(false)}
+        />
+      )}
     </div>
   );
 }
