@@ -10,7 +10,33 @@ import {
 } from 'react';
 import { db } from '../db/dexie';
 import { LOCAL_OWNER_USER_ID } from '../db/seed';
+import { getCloudUser, isCloudConfigured, onCloudUserChange, supabase, type CloudUser } from '../lib/supabase';
+import { createSupabaseRemote, pushQueue } from '../lib/sync';
 import type { StaffPin, Store } from '../types/models';
+
+/** Push otomatis ke cloud tiap 30 detik selama online. */
+export const SYNC_INTERVAL_MS = 30_000;
+/** Jeda sebelum data yang baru dicatat dikirim. */
+export const SYNC_DEBOUNCE_MS = 3_000;
+
+export type SyncStatus =
+  /** Toko belum terhubung ke akun cloud; data hanya di perangkat ini. */
+  | 'local'
+  /** Toko sudah terhubung, tetapi aplikasi ini dibangun tanpa alamat Supabase (.env kosong). */
+  | 'unconfigured'
+  | 'offline'
+  /** Sesi tersimpan sedang dibaca. */
+  | 'checking'
+  /** Tidak ada sesi akun cloud di perangkat ini; pemilik perlu masuk lagi agar data terkirim. */
+  | 'needs_login'
+  /** Akun yang sedang masuk bukan pemilik toko ini. */
+  | 'wrong_account'
+  | 'syncing'
+  /** Ada data menunggu dan push terakhir bermasalah. */
+  | 'error'
+  /** Ada data menunggu giliran dikirim. */
+  | 'pending'
+  | 'synced';
 
 interface SessionContextValue {
   /** Toko aktif di perangkat ini. */
@@ -20,6 +46,13 @@ interface SessionContextValue {
   isOnline: boolean;
   /** Jumlah record yang menunggu dikirim ke cloud. */
   pendingSyncCount: number;
+  /** Akun cloud yang sedang masuk di perangkat ini. undefined = masih dibaca, null = tidak ada. */
+  cloudUser: CloudUser | null | undefined;
+  syncStatus: SyncStatus;
+  /** Pesan masalah dari push terakhir, atau null. */
+  syncError: string | null;
+  /** "Sinkronkan Sekarang": kirim antrean sekarang juga. Tidak melakukan apa-apa jika belum boleh push. */
+  syncNow: () => Promise<void>;
   /** Staf yang masih aktif (is_active). */
   staffList: StaffPin[];
   activeStaff: StaffPin | null;
@@ -92,6 +125,76 @@ export function SessionProvider({ store, children }: { store: Store; children: R
   );
   const pendingSyncCount = useLiveQuery(() => db.sync_queue.count(), [], 0);
 
+  // ---- Akun cloud & push otomatis ----
+  const isLocalMode = store.owner_user_id === LOCAL_OWNER_USER_ID;
+  const [cloudUser, setCloudUser] = useState<CloudUser | null | undefined>(isCloudConfigured ? undefined : null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  useEffect(() => onCloudUserChange(setCloudUser), []);
+  // Saat offline, sesi yang perlu diperbarui bisa terbaca kosong; baca ulang begitu internet kembali.
+  useEffect(() => {
+    if (!isOnline || !isCloudConfigured) return;
+    let isCurrent = true;
+    void getCloudUser().then((user) => {
+      if (isCurrent) setCloudUser(user);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOnline]);
+
+  // Syarat push: ada client, toko bukan Mode Lokal, dan akun yang masuk adalah pemilik toko ini.
+  const canPush = supabase !== null && !isLocalMode && cloudUser != null && cloudUser.id === store.owner_user_id;
+
+  const syncNow = useCallback(async () => {
+    if (!supabase || !canPush || !navigator.onLine) return;
+    if ((await db.sync_queue.count()) === 0) {
+      setSyncError(null);
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const result = await pushQueue(createSupabaseRemote(supabase));
+      if (result.abortedBy) setSyncError('Server belum bisa dihubungi. Akan dicoba lagi otomatis.');
+      else if (result.failed > 0) setSyncError(`${result.failed} data ditolak server. Akan dicoba lagi otomatis.`);
+      else setSyncError(null);
+    } catch (error) {
+      console.error('Gagal mengirim data ke cloud', error);
+      setSyncError('Gagal mengirim data. Akan dicoba lagi otomatis.');
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [canPush]);
+
+  // Push saat mulai online (termasuk event browser `online`) dan tiap 30 detik selama online.
+  useEffect(() => {
+    if (!canPush || !isOnline) return;
+    void syncNow();
+    const timer = window.setInterval(() => void syncNow(), SYNC_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [canPush, isOnline, syncNow]);
+
+  // Data baru dikirim beberapa detik setelah dicatat, supaya tidak menunggu sampai 30 detik.
+  // Jeda singkatnya menggabungkan beberapa perubahan beruntun menjadi satu kiriman. Efek ini hanya berjalan
+  // saat jumlah antrean berubah, jadi baris yang terus ditolak server tidak memicu kiriman tanpa henti.
+  useEffect(() => {
+    if (!canPush || !isOnline || pendingSyncCount === 0) return;
+    const timer = window.setTimeout(() => void syncNow(), SYNC_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [canPush, isOnline, pendingSyncCount, syncNow]);
+
+  let syncStatus: SyncStatus;
+  if (isLocalMode) syncStatus = 'local';
+  else if (!isCloudConfigured) syncStatus = 'unconfigured';
+  else if (!isOnline) syncStatus = 'offline';
+  else if (cloudUser === undefined) syncStatus = 'checking';
+  else if (cloudUser === null) syncStatus = 'needs_login';
+  else if (cloudUser.id !== store.owner_user_id) syncStatus = 'wrong_account';
+  else if (isSyncing) syncStatus = 'syncing';
+  else if (pendingSyncCount > 0) syncStatus = syncError ? 'error' : 'pending';
+  else syncStatus = 'synced';
+
   const activeStaff = useMemo(
     () =>
       staffList.find((staff) => staff.id === storedStaffId) ??
@@ -150,9 +253,13 @@ export function SessionProvider({ store, children }: { store: Store; children: R
   const value = useMemo<SessionContextValue>(
     () => ({
       store,
-      isLocalMode: store.owner_user_id === LOCAL_OWNER_USER_ID,
+      isLocalMode,
       isOnline,
       pendingSyncCount,
+      cloudUser,
+      syncStatus,
+      syncError,
+      syncNow,
       staffList,
       activeStaff,
       setActiveStaffId,
@@ -162,8 +269,13 @@ export function SessionProvider({ store, children }: { store: Store; children: R
     }),
     [
       store,
+      isLocalMode,
       isOnline,
       pendingSyncCount,
+      cloudUser,
+      syncStatus,
+      syncError,
+      syncNow,
       staffList,
       activeStaff,
       setActiveStaffId,

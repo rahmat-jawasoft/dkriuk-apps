@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, Plus, QrCode, Upload, X } from 'lucide-react';
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { CloudAuthForm } from '../components/CloudAuthForm';
 import { useToast } from '../components/Toast';
-import { useSession } from '../context/SessionContext';
+import { useSession, type SyncStatus } from '../context/SessionContext';
 import { ActionError, saveStaff, updateStore, type ActionErrorCode } from '../db/actions';
 import { db } from '../db/dexie';
 import {
@@ -16,6 +17,8 @@ import {
 } from '../lib/backup';
 import { formatTanggal } from '../lib/format';
 import { compressQrisImage, QRIS_ERROR_MESSAGES, QrisImageError } from '../lib/image';
+import { isCloudConfigured, supabase, type CloudUser } from '../lib/supabase';
+import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, connectLocalStoreToCloud, createSupabaseRemote } from '../lib/sync';
 import type { OjolChannel, StaffPin, StaffRole } from '../types/models';
 
 const NO_STAFF: StaffPin[] = [];
@@ -542,6 +545,129 @@ function StaffCard() {
 }
 
 // ---------------------------------------------------------------------------
+// Akun cloud
+// ---------------------------------------------------------------------------
+
+const SYNC_STATUS_TEXT: Record<SyncStatus, string> = {
+  local: 'Mode Lokal',
+  unconfigured: 'Aplikasi ini belum disetel alamat server cloud. Data tetap aman di HP ini.',
+  offline: 'Internet mati. Data dikirim otomatis saat internet kembali.',
+  checking: 'Memeriksa akun...',
+  needs_login: 'Akun cloud belum masuk di HP ini, jadi data belum terkirim.',
+  wrong_account: 'Akun yang masuk bukan pemilik toko ini.',
+  syncing: 'Sedang mengirim data ke cloud...',
+  error: 'Sebagian data belum terkirim.',
+  pending: 'Ada data menunggu dikirim.',
+  synced: 'Semua data sudah tersimpan di cloud.',
+};
+
+function CloudCard() {
+  const { store, isLocalMode, syncStatus, syncError, pendingSyncCount, cloudUser, syncNow } = useSession();
+  const { showToast } = useToast();
+  const [isFormOpen, setIsFormOpen] = useState(false);
+
+  /** "Hubungkan ke Akun Cloud": id toko dan semua data lokal dipertahankan, lalu seluruhnya diantrekan untuk dikirim. */
+  async function handleConnect(user: CloudUser): Promise<string | null> {
+    if (!supabase) return 'Cloud belum disetel di aplikasi ini.';
+    try {
+      await connectLocalStoreToCloud(createSupabaseRemote(supabase), store.id, user.id);
+      setIsFormOpen(false);
+      showToast('Toko terhubung ke cloud. Data sedang dikirim.');
+      return null;
+    } catch (cause) {
+      if (cause instanceof CloudSetupError) return CLOUD_SETUP_ERROR_MESSAGES[cause.code];
+      console.error('Gagal menghubungkan toko ke cloud', cause);
+      return 'Gagal menghubungkan toko. Data di HP ini tidak berubah. Coba lagi.';
+    }
+  }
+
+  /** Masuk lagi ke toko yang sudah terhubung: hanya akun pemilik toko ini yang diterima. */
+  async function handleReLogin(user: CloudUser): Promise<string | null> {
+    if (user.id !== store.owner_user_id) return CLOUD_SETUP_ERROR_MESSAGES.BUKAN_PEMILIK_TOKO;
+    showToast('Berhasil masuk. Data akan dikirim otomatis.');
+    return null;
+  }
+
+  if (isLocalMode) {
+    return (
+      <section className={CARD} aria-label="Akun Cloud">
+        <h3 className="font-bold">Akun Cloud</h3>
+        {!isCloudConfigured ? (
+          <p className={HINT}>
+            Toko ini memakai Mode Lokal: data hanya tersimpan di HP ini. Aplikasi ini belum disetel alamat server cloud, jadi
+            rajinlah mengunduh cadangan data di bawah.
+          </p>
+        ) : (
+          <>
+            <p className={HINT}>
+              Toko ini memakai Mode Lokal: data hanya tersimpan di HP ini. Hubungkan ke akun cloud supaya data ikut tersimpan
+              di server dan tidak hilang kalau HP rusak. Semua menu, stok, dan riwayat pesanan yang ada sekarang ikut dikirim.
+            </p>
+            {isFormOpen ? (
+              <div className="mt-3 rounded-xl border border-stone-200 p-3">
+                <CloudAuthForm
+                  initialMode="signup"
+                  onAuthenticated={handleConnect}
+                  submitLabel={{ signup: 'Daftar & Hubungkan', signin: 'Masuk & Hubungkan' }}
+                />
+                <button type="button" onClick={() => setIsFormOpen(false)} className={`mt-3 w-full ${SECONDARY_BUTTON}`}>
+                  Batal
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setIsFormOpen(true)} className={`mt-3 ${PRIMARY_BUTTON}`}>
+                Hubungkan ke Akun Cloud
+              </button>
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
+
+  const needsLogin = syncStatus === 'needs_login' || syncStatus === 'wrong_account';
+  const canSyncNow = syncStatus === 'pending' || syncStatus === 'error' || syncStatus === 'synced';
+  const statusStyle =
+    syncStatus === 'synced'
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      : syncStatus === 'syncing' || syncStatus === 'checking'
+        ? 'border-stone-200 bg-stone-100 text-stone-700'
+        : 'border-amber-200 bg-amber-50 text-amber-800';
+
+  return (
+    <section className={CARD} aria-label="Akun Cloud">
+      <h3 className="font-bold">Akun Cloud</h3>
+      <p className={HINT}>Toko ini terhubung ke akun cloud. Data dikirim otomatis tiap kali ada internet.</p>
+
+      {cloudUser?.email && <p className="mt-2 text-sm break-all text-stone-800">Akun: {cloudUser.email}</p>}
+      <p role="status" className={`mt-2 rounded-xl border px-3 py-2 text-sm font-semibold ${statusStyle}`}>
+        {SYNC_STATUS_TEXT[syncStatus]}
+        {pendingSyncCount > 0 && syncStatus !== 'synced' && <span className="tabular-nums"> ({pendingSyncCount} data antre)</span>}
+      </p>
+      {syncStatus === 'error' && syncError && <FormError message={syncError} />}
+
+      {needsLogin ? (
+        <div className="mt-3 rounded-xl border border-stone-200 p-3">
+          <p className="text-sm font-semibold">Masuk lagi dengan email pemilik toko ini</p>
+          <CloudAuthForm
+            initialMode="signin"
+            allowSignup={false}
+            onAuthenticated={handleReLogin}
+            submitLabel={{ signup: 'Masuk', signin: 'Masuk' }}
+          />
+        </div>
+      ) : (
+        syncStatus !== 'unconfigured' && (
+          <button type="button" onClick={() => void syncNow()} disabled={!canSyncNow} className={`mt-3 w-full ${SECONDARY_BUTTON}`}>
+            Sinkronkan Sekarang
+          </button>
+        )
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Cadangan data
 // ---------------------------------------------------------------------------
 
@@ -675,6 +801,7 @@ export function SettingsPage() {
       <CommissionCard key={`commission-${store.id}`} />
       <QrisCard />
       <StaffCard />
+      <CloudCard />
       <BackupCard />
     </div>
   );
