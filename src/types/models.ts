@@ -1,0 +1,161 @@
+export type StaffRole = 'owner' | 'cashier';
+export type OrderChannel = 'dine_in' | 'takeaway' | 'gofood' | 'grabfood' | 'shopeefood';
+export type OjolChannel = 'gofood' | 'grabfood' | 'shopeefood';
+export type PaymentMethod = 'cash' | 'qris' | 'ojol';
+export type OrderStatus = 'completed' | 'voided';
+export type ExpenseCategory = 'bahan_baku' | 'operasional' | 'gaji' | 'lainnya';
+export type ShiftStatus = 'open' | 'closed';
+
+export interface Store {
+  id: string;                     // crypto.randomUUID() saat toko dibuat (BUKAN UUID tetap)
+  owner_user_id: string;          // 'local' selama Mode Lokal; diisi auth.uid() setelah terhubung ke Supabase
+  name: string;
+  address: string;
+  phone: string;
+  qris_image_data: string | null; // Base64 DataURL terkompres (max 400px) agar tampil offline
+  ojol_commission_percent: Record<OjolChannel, number>; // Persen bulat 0-100 per aplikasi ojol. Default { gofood: 0, grabfood: 0, shopeefood: 0 }
+  updated_at: string;             // ISO 8601
+}
+
+export interface StaffPin {
+  id: string;
+  store_id: string;
+  name: string;
+  role: StaffRole;
+  pin_hash: string;               // Format "pbkdf2$<saltHex>$<hashHex>" (100.000 iterasi SHA-256)
+  must_change_pin: boolean;       // true pada PIN seed bawaan agar user wajib mengganti
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface Category {
+  id: string;
+  store_id: string;
+  name: string;                   // Contoh: "Ayam Satuan", "Paket Nasi", "Minuman", "Tambahan"
+  sort_order: number;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface MenuVariantOption {
+  name: string;                   // Contoh: "Dada", "Paha Atas", "Paha Bawah", "Sayap"
+  price_delta: number;            // Penambahan harga (bisa 0 atau positif/negatif)
+  hpp_delta: number;              // Penambahan HPP (bisa 0)
+}
+
+export interface MenuStockLink {
+  stock_item_id: string;          // Relasi ke StockItem
+  qty: number;                    // Jumlah stok berkurang per 1 porsi terjual (boleh pecahan, mis. 0.1 kg)
+}
+
+export interface MenuItem {
+  id: string;
+  store_id: string;
+  category_id: string;
+  name: string;
+  price_direct: number;           // Harga untuk dine_in & takeaway
+  price_ojol: number;             // Harga untuk gofood, grabfood, shopeefood
+  hpp: number;                    // Modal dasar per 1 porsi
+  variants: MenuVariantOption[];  // Kosong [] jika tidak punya varian potongan
+  sambal_options: string[];       // Contoh: ["Original", "Sambal Bawang", "Sambal Ijo", "Pedas Gila"]
+  stock_links: MenuStockLink[];   // Kosong [] jika tidak lacak stok. Paket Nasi = [{Potongan Ayam, 1}, {Box Nasi, 1}]
+  is_available: boolean;
+  updated_at: string;
+}
+
+export interface StockItem {
+  id: string;
+  store_id: string;
+  name: string;                   // Contoh: "Ayam Potong Segar", "Tepung Bumbu (kg)", "Box Nasi"
+  unit: string;                   // "potong" | "ekor" | "kg" | "pcs"
+  current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
+  min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface StockMovement {
+  id: string;
+  store_id: string;
+  stock_item_id: string;
+  delta_qty: number;              // Negatif saat terjual, positif saat restock / void_restore. Boleh pecahan
+  reason: 'sale' | 'void_restore' | 'restock' | 'adjustment';
+  note: string;                   // Untuk 'sale' dan 'void_restore' isi dengan order_number
+  created_at: string;
+  updated_at: string;             // Disamakan ada di semua tabel agar sync pull seragam
+}
+
+export interface OrderLineItem {
+  cart_key: string;               // "${menu_item_id}__${variant_name ?? ''}__${sambal_option ?? ''}__${note.trim()}"
+  menu_item_id: string;
+  name: string;
+  variant_name: string | null;
+  sambal_option: string | null;
+  note: string;
+  qty: number;
+  unit_price: number;             // Harga satuan sesuai channel saat transaksi terjadi
+  unit_hpp: number;               // HPP satuan saat transaksi terjadi
+  subtotal_revenue: number;       // qty * unit_price
+  subtotal_hpp: number;           // qty * unit_hpp
+  stock_links: MenuStockLink[];   // Salinan menu.stock_links saat transaksi; dipakai untuk mengembalikan stok saat void
+}
+
+export interface Shift {
+  id: string;
+  store_id: string;
+  cashier_id: string;
+  cashier_name: string;
+  opened_at: string;
+  closed_at: string | null;
+  opening_cash: number;
+  closing_cash_actual: number | null;
+  closing_cash_expected: number | null;
+  cash_diff: number | null;
+  status: ShiftStatus;
+  notes: string;
+  updated_at: string;
+}
+
+export interface Order {
+  id: string;
+  store_id: string;
+  shift_id: string;               // Wajib ada: order tidak bisa dibuat tanpa shift 'open' (Aturan 9)
+  order_number: string;           // "AG-YYMMDD-XXX", lihat aturan Nomor Order di plan Bagian 4
+  channel: OrderChannel;
+  payment_method: PaymentMethod;
+  items: OrderLineItem[];
+  total_revenue: number;
+  total_hpp: number;
+  commission_amount: number;      // Potongan komisi ojol dalam rupiah (integer). 0 untuk dine_in & takeaway
+  cash_received: number;          // 0 jika payment_method bukan 'cash'
+  change_amount: number;          // 0 jika payment_method bukan 'cash'
+  status: OrderStatus;
+  void_reason: string | null;
+  cashier_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Expense {
+  id: string;
+  store_id: string;
+  shift_id: string | null;        // Bisa null jika belanja subuh di pasar sebelum buka kasir
+  category: ExpenseCategory;
+  title: string;
+  amount: number;
+  paid_from_drawer: boolean;      // Wajib false jika shift_id === null
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Tabel KHUSUS LOKAL di Dexie (tidak dikirim sebagai tabel ke Supabase)
+export interface SyncQueueItem {
+  id?: number;                    // Auto-increment Dexie
+  table_name: 'stores' | 'staff_pins' | 'categories' | 'menu_items' | 'stock_items' | 'stock_movements' | 'shifts' | 'orders' | 'expenses';
+  record_id: string;
+  payload: Record<string, unknown>; // Salinan record TERBARU
+  created_at: string;
+  retry_count: number;
+  last_error: string | null;
+}

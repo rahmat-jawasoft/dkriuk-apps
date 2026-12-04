@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import type { MenuItem, MenuVariantOption, Store } from '../types/models';
+import {
+  buildCartKey,
+  buildOrderNumber,
+  calculateCashDiff,
+  calculateExpectedDrawerCash,
+  calculateFinanceSummary,
+  getAvailablePortions,
+  getCommissionAmount,
+  getUnitHpp,
+  getUnitPrice,
+  isMenuSoldOut,
+} from './calculations';
+
+const menu: Pick<MenuItem, 'price_direct' | 'price_ojol' | 'hpp'> = {
+  price_direct: 10000,
+  price_ojol: 12500,
+  hpp: 6000,
+};
+const dada: MenuVariantOption = { name: 'Dada', price_delta: 2000, hpp_delta: 1000 };
+
+const store: Pick<Store, 'ojol_commission_percent'> = {
+  ojol_commission_percent: { gofood: 20, grabfood: 25, shopeefood: 0 },
+};
+
+describe('buildCartKey', () => {
+  it('membedakan varian dan sambal pada menu yang sama', () => {
+    const dadaBawang = buildCartKey('m1', 'Dada', 'Sambal Bawang', '');
+    const pahaIjo = buildCartKey('m1', 'Paha Atas', 'Sambal Ijo', '');
+    expect(dadaBawang).toBe('m1__Dada__Sambal Bawang__');
+    expect(pahaIjo).not.toBe(dadaBawang);
+  });
+
+  it('memakai string kosong untuk null dan memangkas spasi catatan', () => {
+    expect(buildCartKey('m1', null, null, '  tanpa nasi  ')).toBe('m1______tanpa nasi');
+  });
+});
+
+describe('getUnitPrice', () => {
+  it('memakai price_direct untuk makan sini dan bungkus', () => {
+    expect(getUnitPrice(menu, 'dine_in')).toBe(10000);
+    expect(getUnitPrice(menu, 'takeaway', dada)).toBe(12000);
+  });
+
+  it('memakai price_ojol untuk gofood, grabfood, dan shopeefood', () => {
+    expect(getUnitPrice(menu, 'gofood')).toBe(12500);
+    expect(getUnitPrice(menu, 'grabfood', dada)).toBe(14500);
+    expect(getUnitPrice(menu, 'shopeefood', null)).toBe(12500);
+  });
+});
+
+describe('getUnitHpp', () => {
+  it('menjumlahkan hpp dasar dan hpp_delta varian', () => {
+    expect(getUnitHpp(menu)).toBe(6000);
+    expect(getUnitHpp(menu, dada)).toBe(7000);
+  });
+});
+
+describe('getCommissionAmount', () => {
+  it('menghitung 20% dari 50.000 = 10.000 untuk GoFood', () => {
+    expect(getCommissionAmount('gofood', 50000, store)).toBe(10000);
+  });
+
+  it('mengembalikan 0 untuk dine_in dan takeaway', () => {
+    expect(getCommissionAmount('dine_in', 50000, store)).toBe(0);
+    expect(getCommissionAmount('takeaway', 50000, store)).toBe(0);
+  });
+
+  it('mengembalikan 0 jika persen 0 dan membulatkan ke rupiah utuh', () => {
+    expect(getCommissionAmount('shopeefood', 50000, store)).toBe(0);
+    expect(getCommissionAmount('grabfood', 12345, store)).toBe(3086);
+  });
+});
+
+describe('getAvailablePortions', () => {
+  const stock = new Map([
+    ['ayam', { current_qty: 5, is_active: true }],
+    ['box', { current_qty: 2, is_active: true }],
+    ['tepung', { current_qty: 0.3, is_active: true }],
+    ['nonaktif', { current_qty: 99, is_active: false }],
+  ]);
+
+  it('Paket Nasi dengan ayam 5 dan box 2 -> 2 porsi', () => {
+    const paketNasi = {
+      stock_links: [
+        { stock_item_id: 'ayam', qty: 1 },
+        { stock_item_id: 'box', qty: 1 },
+      ],
+    };
+    expect(getAvailablePortions(paketNasi, stock)).toBe(2);
+  });
+
+  it('tanpa link stok -> null', () => {
+    expect(getAvailablePortions({ stock_links: [] }, stock)).toBeNull();
+  });
+
+  it('stok tidak ditemukan atau nonaktif dihitung 0', () => {
+    expect(getAvailablePortions({ stock_links: [{ stock_item_id: 'tidak-ada', qty: 1 }] }, stock)).toBe(0);
+    expect(getAvailablePortions({ stock_links: [{ stock_item_id: 'nonaktif', qty: 1 }] }, stock)).toBe(0);
+  });
+
+  it('mendukung jumlah pecahan (0,3 kg dengan 0,1 kg per porsi -> 3)', () => {
+    expect(getAvailablePortions({ stock_links: [{ stock_item_id: 'tepung', qty: 0.1 }] }, stock)).toBe(3);
+  });
+
+  it('isMenuSoldOut benar untuk menu nonaktif atau porsi 0', () => {
+    expect(isMenuSoldOut({ stock_links: [], is_available: true }, stock)).toBe(false);
+    expect(isMenuSoldOut({ stock_links: [], is_available: false }, stock)).toBe(true);
+    expect(
+      isMenuSoldOut({ stock_links: [{ stock_item_id: 'tidak-ada', qty: 1 }], is_available: true }, stock),
+    ).toBe(true);
+  });
+});
+
+describe('buildOrderNumber', () => {
+  it('order pertama 4 Desember 2026 -> AG-261204-001', () => {
+    expect(buildOrderNumber(new Date(2026, 11, 4, 10, 0), 0)).toBe('AG-261204-001');
+  });
+
+  it('melanjutkan urutan dan tetap benar di atas 999', () => {
+    expect(buildOrderNumber(new Date(2026, 11, 4, 10, 0), 41)).toBe('AG-261204-042');
+    expect(buildOrderNumber(new Date(2026, 11, 4, 10, 0), 999)).toBe('AG-261204-1000');
+  });
+
+  it('memakai tanggal lokal: 05.00 WIB tanggal 4 tetap bertanggal 4', () => {
+    expect(buildOrderNumber(new Date('2026-12-03T22:00:00.000Z'), 0)).toBe('AG-261204-001');
+  });
+});
+
+describe('calculateExpectedDrawerCash', () => {
+  const shift = { id: 'shift-1', opening_cash: 200000 };
+
+  it('200.000 + tunai 30.000 - belanja laci 50.000 = 180.000', () => {
+    const orders = [
+      { shift_id: 'shift-1', payment_method: 'cash', status: 'completed', total_revenue: 30000 },
+      { shift_id: 'shift-1', payment_method: 'qris', status: 'completed', total_revenue: 25000 },
+      { shift_id: 'shift-1', payment_method: 'cash', status: 'voided', total_revenue: 99000 },
+      { shift_id: 'shift-lain', payment_method: 'cash', status: 'completed', total_revenue: 77000 },
+    ] as const;
+    const expenses = [
+      { shift_id: 'shift-1', paid_from_drawer: true, amount: 50000 },
+      { shift_id: 'shift-1', paid_from_drawer: false, amount: 40000 },
+      { shift_id: null, paid_from_drawer: false, amount: 60000 },
+    ];
+
+    const result = calculateExpectedDrawerCash(shift, orders, expenses);
+    expect(result.penjualanTunai).toBe(30000);
+    expect(result.pengeluaranDariLaci).toBe(50000);
+    expect(result.closingCashExpected).toBe(180000);
+  });
+
+  it('cash_diff negatif berarti kurang, positif berarti lebih', () => {
+    expect(calculateCashDiff(175000, 180000)).toBe(-5000);
+    expect(calculateCashDiff(185000, 180000)).toBe(5000);
+  });
+});
+
+describe('calculateFinanceSummary', () => {
+  it('hanya menghitung order completed dan tidak mengurangi laba dengan belanja bahan', () => {
+    const orders = [
+      { status: 'completed', total_revenue: 50000, total_hpp: 20000, commission_amount: 10000 },
+      { status: 'voided', total_revenue: 80000, total_hpp: 30000, commission_amount: 16000 },
+    ] as const;
+    const expenses = [
+      { category: 'operasional', amount: 5000 },
+      { category: 'bahan_baku', amount: 30000 },
+    ] as const;
+
+    expect(calculateFinanceSummary(orders, expenses)).toEqual({
+      omzetKotor: 50000,
+      totalHpp: 20000,
+      labaKotor: 30000,
+      komisiOjol: 10000,
+      belanjaBahanBaku: 30000,
+      bebanOperasional: 5000,
+      estimasiLabaBersih: 15000,
+    });
+  });
+});

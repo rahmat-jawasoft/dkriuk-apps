@@ -1,0 +1,46 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  Category,
+  Expense,
+  MenuItem,
+  Order,
+  Shift,
+  StaffPin,
+  StockItem,
+  StockMovement,
+  Store,
+  SyncQueueItem,
+} from '../types/models';
+
+export class AppDatabase extends Dexie {
+  declare stores: Table<Store, string>;
+  declare staff_pins: Table<StaffPin, string>;
+  declare categories: Table<Category, string>;
+  declare menu_items: Table<MenuItem, string>;
+  declare stock_items: Table<StockItem, string>;
+  declare stock_movements: Table<StockMovement, string>;
+  declare shifts: Table<Shift, string>;
+  declare orders: Table<Order, string>;
+  declare expenses: Table<Expense, string>;
+  declare sync_queue: Table<SyncQueueItem, number>;
+
+  constructor() {
+    super('dkriuk_kasir');
+    // Field boolean (is_active, is_available) sengaja TIDAK diindeks:
+    // IndexedDB tidak bisa mengindeks true/false. Saring dengan .filter().
+    this.version(1).stores({
+      stores: 'id, owner_user_id, updated_at',
+      staff_pins: 'id, store_id, role, updated_at',
+      categories: 'id, store_id, sort_order, updated_at',
+      menu_items: 'id, store_id, category_id, updated_at',
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+      shifts: 'id, store_id, status, opened_at, updated_at',
+      orders: 'id, store_id, shift_id, status, created_at, updated_at',
+      expenses: 'id, store_id, shift_id, category, created_at, updated_at',
+      sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
+    });
+  }
+}
+
+export const db = new AppDatabase();
