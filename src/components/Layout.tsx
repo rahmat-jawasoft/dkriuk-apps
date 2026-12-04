@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Cloud,
+  CloudOff,
   HardDrive,
   Lock,
   LockOpen,
@@ -16,7 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { useSession } from '../context/SessionContext';
+import { useSession, type SyncStatus } from '../context/SessionContext';
 import type { StaffPin, StaffRole } from '../types/models';
 import { PinLockModal } from './PinLockModal';
 import { useToast } from './Toast';
@@ -45,37 +46,129 @@ interface LayoutProps {
   children: ReactNode;
 }
 
-function SyncBadge() {
-  const { isOnline, isLocalMode, pendingSyncCount } = useSession();
+/** Teks badge, ikon, warna, dan penjelasan untuk tiap keadaan sinkronisasi. */
+function describeSync(
+  status: SyncStatus,
+  pending: number,
+  isOnline: boolean,
+): { label: string; detail: string; icon: LucideIcon; style: string } {
+  const green = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  const amber = 'bg-amber-50 text-amber-800 border-amber-200';
+  const grey = 'bg-stone-100 text-stone-700 border-stone-200';
+  const queued = `${pending} data antre`;
 
-  let Icon: LucideIcon = Cloud;
-  let label = 'Tersinkron';
-  let style = 'bg-emerald-50 text-emerald-700 border-emerald-200';
-
-  if (!isOnline) {
-    Icon = WifiOff;
-    label = 'Offline';
-    style = 'bg-amber-50 text-amber-800 border-amber-200';
-  } else if (isLocalMode) {
-    Icon = HardDrive;
-    label = 'Mode Lokal';
-    style = 'bg-stone-100 text-stone-700 border-stone-200';
-  } else if (pendingSyncCount > 0) {
-    label = `${pendingSyncCount} antre`;
-    style = 'bg-amber-50 text-amber-800 border-amber-200';
+  switch (status) {
+    case 'local':
+      // Mode Lokal tidak butuh internet, tetapi tanda Offline tetap ditampilkan (mis. WhatsApp tidak bisa dibuka).
+      if (!isOnline) {
+        return { label: 'Offline', detail: 'Internet mati. Jualan tetap bisa; data tersimpan di HP ini.', icon: WifiOff, style: amber };
+      }
+      return { label: 'Mode Lokal', detail: 'Data hanya tersimpan di HP ini. Pemilik bisa menghubungkannya ke akun cloud lewat Pengaturan.', icon: HardDrive, style: grey };
+    case 'unconfigured':
+      return { label: 'Cloud mati', detail: 'Toko ini terhubung ke akun cloud, tetapi aplikasi ini belum disetel alamat servernya. Data tetap aman di HP ini.', icon: CloudOff, style: amber };
+    case 'offline':
+      return {
+        label: pending > 0 ? `Offline • ${queued}` : 'Offline',
+        detail: 'Internet mati. Jualan tetap bisa; data dikirim otomatis saat internet kembali.',
+        icon: WifiOff,
+        style: amber,
+      };
+    case 'checking':
+      return { label: 'Memeriksa...', detail: 'Sedang memeriksa akun cloud di HP ini.', icon: Cloud, style: grey };
+    case 'needs_login':
+      return { label: 'Perlu masuk lagi', detail: 'Akun cloud belum masuk di HP ini, jadi data belum terkirim. Pemilik perlu masuk lagi lewat Pengaturan.', icon: CloudOff, style: amber };
+    case 'wrong_account':
+      return { label: 'Akun salah', detail: 'Akun yang masuk bukan pemilik toko ini. Pemilik perlu masuk lagi lewat Pengaturan.', icon: CloudOff, style: amber };
+    case 'syncing':
+      return { label: 'Mengirim...', detail: 'Sedang mengirim data ke cloud.', icon: Cloud, style: grey };
+    case 'error':
+      return { label: queued, detail: 'Sebagian data belum terkirim.', icon: Cloud, style: amber };
+    case 'pending':
+      return { label: queued, detail: 'Data menunggu giliran dikirim. Dikirim otomatis paling lama 30 detik lagi.', icon: Cloud, style: amber };
+    case 'synced':
+      return { label: 'Tersinkron', detail: 'Semua data sudah tersimpan di cloud.', icon: Cloud, style: green };
   }
+}
+
+function SyncStatusSheet({ onClose }: { onClose: () => void }) {
+  const { syncStatus, syncError, pendingSyncCount, cloudUser, syncNow, isOnline } = useSession();
+  const { label, detail, icon: Icon, style } = describeSync(syncStatus, pendingSyncCount, isOnline);
+  const canSyncNow = syncStatus === 'pending' || syncStatus === 'error' || syncStatus === 'synced';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sync-status-title"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="sync-status-title" className="text-lg font-bold">
+            Status Data
+          </h2>
+          <button
+            type="button"
+            aria-label="Tutup"
+            onClick={onClose}
+            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
+          >
+            <X size={22} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className={`mt-2 flex items-start gap-3 rounded-xl border p-3 ${style}`}>
+          <Icon size={24} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-bold">{label}</p>
+            <p className="text-sm">{detail}</p>
+          </div>
+        </div>
+
+        {syncStatus === 'error' && syncError && (
+          <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+            {syncError}
+          </p>
+        )}
+        {cloudUser?.email && syncStatus !== 'local' && (
+          <p className="mt-3 text-sm break-all text-stone-600">Akun cloud: {cloudUser.email}</p>
+        )}
+
+        {syncStatus !== 'local' && (
+          <button
+            type="button"
+            onClick={() => void syncNow()}
+            disabled={!canSyncNow}
+            className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+          >
+            {syncStatus === 'syncing' ? 'Mengirim...' : 'Sinkronkan Sekarang'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SyncBadge({ onOpen }: { onOpen: () => void }) {
+  const { syncStatus, pendingSyncCount, isOnline } = useSession();
+  const { label, icon: Icon, style } = describeSync(syncStatus, pendingSyncCount, isOnline);
 
   // Di layar sempit (< 400px) teksnya disembunyikan agar nama toko tetap terbaca; ikon dan warna tetap tampil.
+  // Tombolnya setinggi 44px supaya mudah diketuk; pil berwarnanya tetap kecil di dalamnya.
   return (
-    <span
-      role="status"
-      aria-label={`Status data: ${label}`}
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Status data: ${label}. Ketuk untuk rincian`}
       title={label}
-      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap ${style}`}
+      className="inline-flex min-h-11 items-center"
     >
-      <Icon size={14} aria-hidden="true" />
-      <span className="hidden min-[400px]:inline">{label}</span>
-    </span>
+      <span className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap ${style}`}>
+        <Icon size={14} aria-hidden="true" />
+        <span className="hidden max-w-[9rem] truncate min-[400px]:inline">{label}</span>
+      </span>
+    </button>
   );
 }
 
@@ -154,6 +247,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
   const { store, staffList, activeStaff, setActiveStaffId, isOwnerUnlocked, unlockOwner, lockOwner } = useSession();
   const { showToast } = useToast();
   const [isStaffSheetOpen, setIsStaffSheetOpen] = useState(false);
+  const [isSyncSheetOpen, setIsSyncSheetOpen] = useState(false);
   // Staf yang dipilih di "Ganti Kasir" dan sedang menunggu PIN-nya dimasukkan.
   const [pinStaff, setPinStaff] = useState<StaffPin | null>(null);
 
@@ -185,7 +279,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <SyncBadge />
+          <SyncBadge onOpen={() => setIsSyncSheetOpen(true)} />
           <button
             type="button"
             aria-label="Pengaturan"
@@ -261,6 +355,8 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
           onClose={() => setIsStaffSheetOpen(false)}
         />
       )}
+
+      {isSyncSheetOpen && <SyncStatusSheet onClose={() => setIsSyncSheetOpen(false)} />}
 
       {pinStaff && (
         <PinLockModal

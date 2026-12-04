@@ -201,17 +201,16 @@ export async function seedStoreData(storeId: string): Promise<void> {
 }
 
 /**
- * Mode Lokal: membuat toko baru (id acak, owner_user_id = 'local') beserta data contohnya
- * dalam satu transaksi. Jika di perangkat ini sudah ada toko, toko itu dikembalikan apa adanya
- * sehingga data contoh tidak pernah dobel.
+ * Membuat toko baru (id acak) milik `ownerUserId` beserta data contohnya dalam satu transaksi.
+ * Jika di perangkat ini sudah ada toko, toko itu dikembalikan apa adanya sehingga data contoh tidak pernah dobel.
  */
-export async function createLocalStore(name = 'Dkriuk Fried Chicken Cilincing'): Promise<Store> {
+async function createStore(ownerUserId: string, name: string): Promise<Store> {
   const existing = await db.stores.toCollection().first();
   if (existing) return existing;
 
   const store: Store = {
     id: crypto.randomUUID(),
-    owner_user_id: LOCAL_OWNER_USER_ID,
+    owner_user_id: ownerUserId,
     name,
     address: '',
     phone: '',
@@ -230,4 +229,19 @@ export async function createLocalStore(name = 'Dkriuk Fried Chicken Cilincing'):
     await writeSeedRecords(records);
     return store;
   });
+}
+
+export const DEFAULT_STORE_NAME = 'Dkriuk Fried Chicken Cilincing';
+
+/** Mode Lokal: toko baru dengan owner_user_id = 'local'. Datanya hanya ada di perangkat ini. */
+export function createLocalStore(name = DEFAULT_STORE_NAME): Promise<Store> {
+  return createStore(LOCAL_OWNER_USER_ID, name);
+}
+
+/**
+ * Daftar akun baru di perangkat kosong: toko baru milik akun cloud `ownerUserId` (auth.uid()).
+ * Seluruh data contohnya sudah masuk antrean sync dan terkirim saat push pertama.
+ */
+export function createCloudStore(ownerUserId: string, name = DEFAULT_STORE_NAME): Promise<Store> {
+  return createStore(ownerUserId, name);
 }

@@ -61,7 +61,8 @@ export type ActionErrorCode =
   | 'GAMBAR_TIDAK_VALID'
   | 'PESANAN_TIDAK_DITEMUKAN'
   | 'PESANAN_SUDAH_DIBATALKAN'
-  | 'ALASAN_KOSONG';
+  | 'ALASAN_KOSONG'
+  | 'TOKO_SUDAH_TERHUBUNG';
 
 /** Error dari aturan bisnis. `code` (sama dengan `message`) dipakai halaman untuk memilih pesan ke pengguna. */
 export class ActionError extends Error {
@@ -827,5 +828,53 @@ export async function voidOrder(orderId: string, voidReason: string): Promise<Or
     await db.orders.put(voided);
     await enqueueSync('orders', voided);
     return voided;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8: hubungkan toko Mode Lokal ke akun cloud
+// ---------------------------------------------------------------------------
+
+const ALL_SYNC_TABLES: SyncTableName[] = [
+  'stores',
+  'staff_pins',
+  'categories',
+  'stock_items',
+  'menu_items',
+  'shifts',
+  'orders',
+  'expenses',
+  'stock_movements',
+];
+
+/**
+ * Menjadikan toko Mode Lokal milik akun cloud `ownerUserId` (auth.uid()), dalam satu transaksi:
+ * id toko dan semua data lokal dipertahankan, owner_user_id diganti, antrean sync dikosongkan,
+ * lalu SEMUA record dari ke-9 tabel diantrekan ulang (1 baris per record) supaya seluruh riwayat terkirim.
+ * Toko yang sudah milik akun lain ditolak; memanggil ulang untuk akun yang sama aman.
+ */
+export async function linkStoreToOwner(storeId: string, ownerUserId: string): Promise<Store> {
+  const tables = [...ALL_SYNC_TABLES.map((name) => db.table(name)), db.sync_queue];
+  return db.transaction('rw', tables, async () => {
+    const store = await db.stores.get(storeId);
+    if (!store) throw new ActionError('TOKO_TIDAK_DITEMUKAN');
+    if (store.owner_user_id !== 'local' && store.owner_user_id !== ownerUserId) {
+      throw new ActionError('TOKO_SUDAH_TERHUBUNG');
+    }
+
+    const now = new Date().toISOString();
+    const linked: Store = { ...store, owner_user_id: ownerUserId, updated_at: now };
+    await db.stores.put(linked);
+
+    await db.sync_queue.clear();
+    const queue: SyncQueueItem[] = [];
+    for (const name of ALL_SYNC_TABLES) {
+      const rows = await db.table<{ id: string }, string>(name).toArray();
+      for (const row of rows) {
+        queue.push({ table_name: name, record_id: row.id, payload: { ...row }, created_at: now, retry_count: 0, last_error: null });
+      }
+    }
+    await db.sync_queue.bulkAdd(queue);
+    return linked;
   });
 }
