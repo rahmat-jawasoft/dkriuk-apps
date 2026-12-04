@@ -3,7 +3,7 @@ import type { Order, OrderLineItem } from '../types/models';
 import { formatTanggal } from './format';
 import { buildWhatsAppUrl, formatReceiptText, isValidWaPhone } from './whatsapp';
 
-const store = { name: 'Dkriuk Ayam Goreng', address: 'Jl. Melati No. 5', phone: '081234567890' };
+const store = { name: 'Dkriuk Fried Chicken Cilincing', address: 'Jl. Melati No. 5', phone: '081234567890' };
 
 const item = (fields: Partial<OrderLineItem> & Pick<OrderLineItem, 'name' | 'qty' | 'unit_price'>): OrderLineItem => ({
   cart_key: fields.name,
@@ -85,7 +85,7 @@ describe('formatReceiptText', () => {
   const text = formatReceiptText(store, order);
 
   it('memuat nama toko, alamat, nomor order, tanggal, dan saluran', () => {
-    expect(text).toContain('*Dkriuk Ayam Goreng*');
+    expect(text).toContain('*Dkriuk Fried Chicken Cilincing*');
     expect(text).toContain('Jl. Melati No. 5');
     expect(text).toContain('No: AG-261204-001');
     expect(text).toContain(`Tanggal: ${formatTanggal(order.created_at)}`);

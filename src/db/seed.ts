@@ -206,7 +206,7 @@ export async function seedStoreData(storeId: string): Promise<void> {
  * dalam satu transaksi. Jika di perangkat ini sudah ada toko, toko itu dikembalikan apa adanya
  * sehingga data contoh tidak pernah dobel.
  */
-export async function createLocalStore(name = 'Dkriuk Ayam Goreng'): Promise<Store> {
+export async function createLocalStore(name = 'Dkriuk Fried Chicken Cilincing'): Promise<Store> {
   const existing = await db.stores.toCollection().first();
   if (existing) return existing;
 
