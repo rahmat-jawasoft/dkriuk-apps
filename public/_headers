@@ -1,0 +1,13 @@
+# Header keamanan untuk Cloudflare Pages (file ini disalin apa adanya ke dist/ saat build).
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# Service worker dan halaman utama selalu dicek ulang ke server, supaya versi baru aplikasi cepat sampai ke HP.
+/sw.js
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
