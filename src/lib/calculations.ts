@@ -6,6 +6,7 @@ import type {
   OjolChannel,
   Order,
   OrderChannel,
+  PaymentMethod,
   Shift,
   StockItem,
   Store,
@@ -205,4 +206,45 @@ export function calculateExpectedDrawerCash(
 /** Negatif berarti uang laci kurang, positif berarti lebih. */
 export function calculateCashDiff(closingCashActual: number, closingCashExpected: number): number {
   return closingCashActual - closingCashExpected;
+}
+
+export interface SalesTotal {
+  /** Jumlah pesanan. */
+  count: number;
+  /** Jumlah omzet. */
+  total: number;
+}
+
+export interface SalesBreakdown {
+  /** Pesanan selesai (tidak termasuk yang dibatalkan). */
+  completedCount: number;
+  voidedCount: number;
+  byPaymentMethod: Record<PaymentMethod, SalesTotal>;
+  byChannel: Record<OrderChannel, SalesTotal>;
+}
+
+/** Ringkasan penjualan per metode bayar dan per saluran. Hanya order 'completed' yang masuk hitungan. */
+export function summarizeSales(
+  orders: readonly Pick<Order, 'status' | 'payment_method' | 'channel' | 'total_revenue'>[],
+): SalesBreakdown {
+  const empty = (): SalesTotal => ({ count: 0, total: 0 });
+  const breakdown: SalesBreakdown = {
+    completedCount: 0,
+    voidedCount: 0,
+    byPaymentMethod: { cash: empty(), qris: empty(), ojol: empty() },
+    byChannel: { dine_in: empty(), takeaway: empty(), gofood: empty(), grabfood: empty(), shopeefood: empty() },
+  };
+
+  for (const order of orders) {
+    if (order.status !== 'completed') {
+      breakdown.voidedCount += 1;
+      continue;
+    }
+    breakdown.completedCount += 1;
+    breakdown.byPaymentMethod[order.payment_method].count += 1;
+    breakdown.byPaymentMethod[order.payment_method].total += order.total_revenue;
+    breakdown.byChannel[order.channel].count += 1;
+    breakdown.byChannel[order.channel].total += order.total_revenue;
+  }
+  return breakdown;
 }

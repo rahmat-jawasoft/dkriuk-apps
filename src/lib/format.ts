@@ -87,3 +87,67 @@ export function parseQty(text: string): number | null {
   if (!/^\d+(\.\d{1,3})?$/.test(cleaned)) return null;
   return Number(cleaned);
 }
+
+const tanggalSajaFormatter = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** Tanggal tanpa jam dalam waktu lokal, mis. "4 Des 2026". */
+export function formatTanggalSaja(value: string | Date): string {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  return tanggalSajaFormatter.format(date);
+}
+
+/** Tanggal LOKAL untuk <input type="date">, mis. "2026-12-04". */
+export function toDateInput(date: Date): string {
+  const yyyy = String(date.getFullYear()).padStart(4, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/** Membaca nilai <input type="date"> ("2026-12-04") sebagai jam 00.00 LOKAL. null jika bukan tanggal yang benar. */
+export function parseDateInput(text: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  // new Date(2026, 1, 31) bergeser ke Maret; tanggal seperti itu ditolak.
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
+}
+
+export type ReportRangePreset = 'today' | 'yesterday' | 'last7' | 'month';
+
+export interface DateRange {
+  /** Jam 00.00.00 hari pertama (waktu lokal). */
+  start: Date;
+  /** Jam 23.59.59,999 hari terakhir (waktu lokal). */
+  end: Date;
+}
+
+/**
+ * Rentang laporan dengan batas hari LOKAL (Aturan 8).
+ * "7 Hari" = hari ini dan 6 hari sebelumnya. "Bulan Ini" = tanggal 1 sampai hari ini.
+ */
+export function getReportRange(preset: ReportRangePreset, now: Date): DateRange {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const day = now.getDate();
+  switch (preset) {
+    case 'today':
+      return { start: startOfLocalDay(now), end: endOfLocalDay(now) };
+    case 'yesterday': {
+      const yesterday = new Date(year, month, day - 1);
+      return { start: startOfLocalDay(yesterday), end: endOfLocalDay(yesterday) };
+    }
+    case 'last7':
+      return { start: new Date(year, month, day - 6), end: endOfLocalDay(now) };
+    case 'month':
+      return { start: new Date(year, month, 1), end: endOfLocalDay(now) };
+  }
+}
+
+/** Rentang dari dua tanggal pilihan pengguna. Urutannya boleh terbalik. */
+export function getCustomRange(from: Date, to: Date): DateRange {
+  const [first, last] = from.getTime() <= to.getTime() ? [from, to] : [to, from];
+  return { start: startOfLocalDay(first), end: endOfLocalDay(last) };
+}

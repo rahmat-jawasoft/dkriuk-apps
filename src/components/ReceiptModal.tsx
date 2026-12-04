@@ -9,13 +9,15 @@ interface ReceiptModalProps {
   store: Store;
   order: Order;
   onClose: () => void;
+  /** Teks tombol tutup di bawah. Bawaan "Pesanan Berikutnya" (dipakai layar Kasir). */
+  closeLabel?: string;
 }
 
 const WA_BUTTON =
   'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98]';
 
 /** Bottom sheet struk digital: muncul setelah transaksi selesai, bisa dikirim ke WhatsApp atau disalin. */
-export function ReceiptModal({ store, order, onClose }: ReceiptModalProps) {
+export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Berikutnya' }: ReceiptModalProps) {
   const { showToast } = useToast();
   const titleId = useId();
   const phoneFieldId = useId();
@@ -62,6 +64,11 @@ export function ReceiptModal({ store, order, onClose }: ReceiptModalProps) {
 
         <div className="mt-2 rounded-2xl border border-stone-200 bg-[#FFFBF7] p-4">
           <p className="text-center font-bold">{store.name}</p>
+          {order.status === 'voided' && (
+            <p className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1 text-center text-sm font-bold text-red-700">
+              Pesanan Dibatalkan
+            </p>
+          )}
           <dl className="mt-2 space-y-0.5 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-stone-600">No. Pesanan</dt>
@@ -177,7 +184,7 @@ export function ReceiptModal({ store, order, onClose }: ReceiptModalProps) {
             onClick={onClose}
             className="min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
           >
-            Pesanan Berikutnya
+            {closeLabel}
           </button>
         </div>
       </div>

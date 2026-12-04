@@ -13,6 +13,7 @@ import {
   saveStaff,
   saveStockItem,
   updateStore,
+  voidOrder,
   type OrderLineInput,
   type SaveMenuInput,
 } from './actions';
@@ -995,5 +996,175 @@ describe('profil toko (updateStore)', () => {
 
   it('toko yang tidak ada ditolak', async () => {
     await expect(updateStore({ storeId: 'tidak-ada', name: 'X' })).rejects.toMatchObject({ code: 'TOKO_TIDAK_DITEMUKAN' });
+  });
+});
+
+describe('voidOrder', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+  const linkAyam = { stock_item_id: 'ayam', qty: 1 };
+  const linkBox = { stock_item_id: 'box', qty: 1 };
+
+  const pesanPaket = (qty = 1, fields: Partial<Parameters<typeof completeOrder>[0]> = {}) =>
+    completeOrder({
+      storeId: STORE_ID,
+      channel: 'dine_in',
+      paymentMethod: 'qris',
+      cashierName: 'Budi',
+      lines: [{ menuItemId: 'paket-nasi', variantName: null, sambalOption: null, note: '', qty }],
+      ...fields,
+    });
+  const stokSekarang = async (id: string) => (await db.stock_items.get(id))?.current_qty;
+
+  beforeEach(async () => {
+    await db.stores.add({
+      id: STORE_ID,
+      owner_user_id: 'local',
+      name: 'Toko Uji',
+      address: '',
+      phone: '',
+      qris_image_data: null,
+      ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+      updated_at: NOW,
+    });
+    await db.stock_items.bulkAdd(
+      ['ayam', 'box', 'sendok'].map((id) => ({
+        id,
+        store_id: STORE_ID,
+        name: id,
+        unit: 'pcs',
+        current_qty: 50,
+        min_alert_qty: 5,
+        is_active: true,
+        updated_at: NOW,
+      })),
+    );
+    await db.menu_items.add({
+      id: 'paket-nasi',
+      store_id: STORE_ID,
+      category_id: 'kategori-1',
+      name: 'Paket Nasi Ayam',
+      price_direct: 15000,
+      price_ojol: 19000,
+      hpp: 9000,
+      variants: [],
+      sambal_options: [],
+      stock_links: [linkAyam, linkBox],
+      is_available: true,
+      updated_at: NOW,
+    });
+  });
+
+  it('1 order Paket Nasi lalu void -> status voided, stok ayam dan box kembali, ada movement void_restore', async () => {
+    await bukaKasir();
+    const order = await pesanPaket(2);
+    expect([await stokSekarang('ayam'), await stokSekarang('box')]).toEqual([48, 48]);
+
+    const voided = await voidOrder(order.id, '  Salah input  ');
+
+    expect(voided).toMatchObject({ id: order.id, status: 'voided', void_reason: 'Salah input', total_revenue: 30000 });
+    expect(await db.orders.get(order.id)).toEqual(voided);
+    expect(await db.orders.count()).toBe(1);
+    expect([await stokSekarang('ayam'), await stokSekarang('box')]).toEqual([50, 50]);
+
+    const restores = (await db.stock_movements.toArray()).filter((movement) => movement.reason === 'void_restore');
+    expect(restores).toHaveLength(2);
+    expect(restores.every((movement) => movement.delta_qty === 2 && movement.note === order.order_number)).toBe(true);
+    expect(restores.map((movement) => movement.stock_item_id).sort()).toEqual(['ayam', 'box']);
+  });
+
+  it('void kedua kali pada order yang sama ditolak dan stok tidak bertambah lagi', async () => {
+    await bukaKasir();
+    const order = await pesanPaket();
+    await voidOrder(order.id, 'Salah input');
+
+    await expect(voidOrder(order.id, 'Coba lagi')).rejects.toMatchObject({ code: 'PESANAN_SUDAH_DIBATALKAN' });
+    expect(await stokSekarang('ayam')).toBe(50);
+    expect((await db.orders.get(order.id))?.void_reason).toBe('Salah input');
+    expect(await db.stock_movements.count()).toBe(4);
+  });
+
+  it('void dengan alasan kosong ditolak dan order tetap completed', async () => {
+    await bukaKasir();
+    const order = await pesanPaket();
+
+    for (const reason of ['', '   ']) {
+      await expect(voidOrder(order.id, reason)).rejects.toMatchObject({ code: 'ALASAN_KOSONG' });
+    }
+    expect((await db.orders.get(order.id))?.status).toBe('completed');
+    expect(await stokSekarang('ayam')).toBe(49);
+  });
+
+  it('order yang tidak ada ditolak', async () => {
+    await expect(voidOrder('tidak-ada', 'Salah input')).rejects.toMatchObject({ code: 'PESANAN_TIDAK_DITEMUKAN' });
+  });
+
+  it('stok dikembalikan memakai stock_links yang tersimpan di order, bukan resep menu saat ini', async () => {
+    await bukaKasir();
+    const order = await pesanPaket(3);
+    // Setelah terjual, resep menu diubah: tidak lagi memakai box, sekarang memakai sendok.
+    await db.menu_items.update('paket-nasi', { stock_links: [linkAyam, { stock_item_id: 'sendok', qty: 2 }] });
+
+    await voidOrder(order.id, 'Pembeli batal');
+
+    expect([await stokSekarang('ayam'), await stokSekarang('box'), await stokSekarang('sendok')]).toEqual([50, 50, 50]);
+  });
+
+  it('stok yang sudah dinonaktifkan tetap dikembalikan', async () => {
+    await bukaKasir();
+    const order = await pesanPaket();
+    await db.stock_items.update('box', { is_active: false });
+
+    await voidOrder(order.id, 'Pembeli batal');
+    expect(await stokSekarang('box')).toBe(50);
+  });
+
+  it('antrean sync: order berisi status voided, tiap stok dan movement 1 baris', async () => {
+    await bukaKasir();
+    const order = await pesanPaket();
+    await db.sync_queue.clear();
+
+    await voidOrder(order.id, 'Salah input');
+
+    const queue = await db.sync_queue.toArray();
+    expect(queue.map((row) => row.table_name).sort()).toEqual([
+      'orders',
+      'stock_items',
+      'stock_items',
+      'stock_movements',
+      'stock_movements',
+    ]);
+    expect(queue.find((row) => row.table_name === 'orders')?.payload).toMatchObject({ status: 'voided', void_reason: 'Salah input' });
+  });
+
+  it('order tunai yang dibatalkan tidak lagi masuk Uang Tunai Seharusnya', async () => {
+    const shift = await bukaKasir(200000);
+    const order = await pesanPaket(2, { paymentMethod: 'cash', cashReceived: 30000 });
+    await pesanPaket(1, { paymentMethod: 'cash', cashReceived: 15000 });
+    await voidOrder(order.id, 'Pembeli batal, uang dikembalikan');
+
+    const closed = await closeShift({ shiftId: shift.id, closingCashActual: 215000 });
+    expect(closed.closing_cash_expected).toBe(215000);
+    expect(closed.cash_diff).toBe(0);
+  });
+
+  it('order dari shift yang sudah ditutup tetap bisa dibatalkan; catatan shift itu tidak berubah', async () => {
+    const shift = await bukaKasir(200000);
+    const order = await pesanPaket(1, { paymentMethod: 'cash', cashReceived: 15000 });
+    const closed = await closeShift({ shiftId: shift.id, closingCashActual: 215000 });
+
+    const voided = await voidOrder(order.id, 'Komplain pembeli');
+
+    expect(voided.status).toBe('voided');
+    expect(await db.shifts.get(shift.id)).toEqual(closed);
+    expect(await stokSekarang('ayam')).toBe(50);
+  });
+
+  it('nomor order berikutnya tetap melanjutkan urutan setelah ada yang dibatalkan', async () => {
+    await bukaKasir();
+    const first = await pesanPaket();
+    await voidOrder(first.id, 'Salah input');
+    const second = await pesanPaket();
+
+    expect(second.order_number).toBe(first.order_number.replace(/001$/, '002'));
   });
 });

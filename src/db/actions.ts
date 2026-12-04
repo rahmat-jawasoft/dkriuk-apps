@@ -58,7 +58,10 @@ export type ActionErrorCode =
   | 'PIN_SUDAH_DIPAKAI'
   | 'PEMILIK_TERAKHIR'
   | 'PERSEN_TIDAK_VALID'
-  | 'GAMBAR_TIDAK_VALID';
+  | 'GAMBAR_TIDAK_VALID'
+  | 'PESANAN_TIDAK_DITEMUKAN'
+  | 'PESANAN_SUDAH_DIBATALKAN'
+  | 'ALASAN_KOSONG';
 
 /** Error dari aturan bisnis. `code` (sama dengan `message`) dipakai halaman untuk memilih pesan ke pengguna. */
 export class ActionError extends Error {
@@ -773,5 +776,56 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
     await db.stores.put(updated);
     await enqueueSync('stores', updated);
     return updated;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7: batalkan pesanan (void)
+// ---------------------------------------------------------------------------
+
+/**
+ * Batalkan Pesanan (Void). Dalam satu transaksi: order menjadi 'voided' (tidak dihapus, tetap terlihat di riwayat),
+ * stok dikembalikan, dan tiap stok mendapat satu StockMovement 'void_restore' bercatatan nomor order.
+ * Stok dikembalikan memakai stock_links yang TERSIMPAN di tiap item order, bukan dari menu saat ini,
+ * jadi mengubah resep menu setelah penjualan tidak membuat stok yang kembali menjadi salah.
+ * Uang laci shift yang sudah ditutup tidak diubah; itu ditangani pemilik secara manual.
+ */
+export async function voidOrder(orderId: string, voidReason: string): Promise<Order> {
+  const reason = voidReason.trim();
+  if (reason === '') throw new ActionError('ALASAN_KOSONG');
+
+  return db.transaction('rw', [db.orders, db.stock_items, db.stock_movements, db.sync_queue], async () => {
+    const order = await db.orders.get(orderId);
+    if (!order) throw new ActionError('PESANAN_TIDAK_DITEMUKAN');
+    if (order.status === 'voided') throw new ActionError('PESANAN_SUDAH_DIBATALKAN');
+
+    const now = new Date().toISOString();
+    const voided: Order = { ...order, status: 'voided', void_reason: reason, updated_at: now };
+
+    const usage = sumStockUsage(order.items.map((item) => ({ qty: item.qty, stock_links: item.stock_links ?? [] })));
+    for (const [stockItemId, usedQty] of usage) {
+      const stock = await db.stock_items.get(stockItemId);
+      // Bahan stok tidak pernah dihapus (soft-delete), tapi cadangan lama bisa saja tidak memuatnya.
+      if (!stock) continue;
+      const updatedStock: StockItem = { ...stock, current_qty: roundQty(stock.current_qty + usedQty), updated_at: now };
+      const movement: StockMovement = {
+        id: crypto.randomUUID(),
+        store_id: order.store_id,
+        stock_item_id: stockItemId,
+        delta_qty: usedQty,
+        reason: 'void_restore',
+        note: order.order_number,
+        created_at: now,
+        updated_at: now,
+      };
+      await db.stock_items.put(updatedStock);
+      await enqueueSync('stock_items', updatedStock);
+      await db.stock_movements.add(movement);
+      await enqueueSync('stock_movements', movement);
+    }
+
+    await db.orders.put(voided);
+    await enqueueSync('orders', voided);
+    return voided;
   });
 }

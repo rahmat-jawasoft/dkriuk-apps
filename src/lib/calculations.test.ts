@@ -14,6 +14,7 @@ import {
   getUnitHpp,
   getUnitPrice,
   isMenuSoldOut,
+  summarizeSales,
 } from './calculations';
 
 const menu: Pick<MenuItem, 'price_direct' | 'price_ojol' | 'hpp'> = {
@@ -215,5 +216,49 @@ describe('calculateFinanceSummary', () => {
       bebanOperasional: 5000,
       estimasiLabaBersih: 15000,
     });
+  });
+});
+
+describe('summarizeSales', () => {
+  const orders = [
+    { status: 'completed', payment_method: 'cash', channel: 'dine_in', total_revenue: 30000 },
+    { status: 'completed', payment_method: 'cash', channel: 'takeaway', total_revenue: 15000 },
+    { status: 'completed', payment_method: 'qris', channel: 'dine_in', total_revenue: 25000 },
+    { status: 'completed', payment_method: 'ojol', channel: 'gofood', total_revenue: 50000 },
+    { status: 'voided', payment_method: 'cash', channel: 'dine_in', total_revenue: 99000 },
+  ] as const;
+
+  it('menjumlahkan omzet dan jumlah pesanan per cara bayar', () => {
+    const { byPaymentMethod } = summarizeSales(orders);
+    expect(byPaymentMethod).toEqual({
+      cash: { count: 2, total: 45000 },
+      qris: { count: 1, total: 25000 },
+      ojol: { count: 1, total: 50000 },
+    });
+  });
+
+  it('menjumlahkan per saluran dan saluran tanpa pesanan bernilai 0', () => {
+    const { byChannel } = summarizeSales(orders);
+    expect(byChannel.dine_in).toEqual({ count: 2, total: 55000 });
+    expect(byChannel.takeaway).toEqual({ count: 1, total: 15000 });
+    expect(byChannel.gofood).toEqual({ count: 1, total: 50000 });
+    expect(byChannel.grabfood).toEqual({ count: 0, total: 0 });
+    expect(byChannel.shopeefood).toEqual({ count: 0, total: 0 });
+  });
+
+  it('pesanan dibatalkan hanya dihitung jumlahnya, tidak masuk omzet', () => {
+    const breakdown = summarizeSales(orders);
+    expect(breakdown.completedCount).toBe(4);
+    expect(breakdown.voidedCount).toBe(1);
+    const totalByMethod = Object.values(breakdown.byPaymentMethod).reduce((sum, row) => sum + row.total, 0);
+    const totalByChannel = Object.values(breakdown.byChannel).reduce((sum, row) => sum + row.total, 0);
+    expect(totalByMethod).toBe(120000);
+    expect(totalByChannel).toBe(120000);
+  });
+
+  it('tanpa pesanan semuanya 0', () => {
+    const breakdown = summarizeSales([]);
+    expect(breakdown.completedCount).toBe(0);
+    expect(breakdown.byPaymentMethod.cash).toEqual({ count: 0, total: 0 });
   });
 });

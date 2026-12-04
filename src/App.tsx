@@ -90,7 +90,7 @@ function MainApp() {
       ) : (
         <>
           {screen === 'inventory' && <InventoryPage />}
-          {screen === 'reports' && <ReportsPage />}
+          {screen === 'reports' && <ReportsPage onGoToPos={() => setScreen('pos')} />}
           {screen === 'settings' && <SettingsPage />}
         </>
       )}
