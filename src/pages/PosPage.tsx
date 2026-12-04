@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowRight, Minus, Plus, Search, ShoppingCart, Trash, Wallet, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { CheckoutModal } from '../components/CheckoutModal';
+import { ReceiptModal } from '../components/ReceiptModal';
 import { useToast } from '../components/Toast';
 import { VariantModal, type VariantSelection } from '../components/VariantModal';
 import { WelcomeChecklist } from '../components/WelcomeChecklist';
@@ -18,7 +19,7 @@ import {
   sumStockUsage,
 } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
-import type { Category, MenuItem, OrderChannel, PaymentMethod, StockItem } from '../types/models';
+import type { Category, MenuItem, Order, OrderChannel, PaymentMethod, StockItem } from '../types/models';
 
 const CHANNELS: OrderChannel[] = ['dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood'];
 const ALL_CATEGORIES = 'all';
@@ -269,6 +270,8 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   const [variantMenu, setVariantMenu] = useState<MenuItem | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  // Order yang baru selesai; selama terisi, struknya ditampilkan.
+  const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
 
   // undefined = masih membaca Dexie, null = kasir belum dibuka.
   const openShift = useLiveQuery(async () => (await getOpenShift(store.id)) ?? null, [store.id]);
@@ -402,6 +405,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
       setCart([]);
       setIsCheckoutOpen(false);
       setIsCartOpen(false);
+      setReceiptOrder(order);
       showToast(`Pesanan ${order.order_number} tersimpan!`);
       return true;
     } catch (error) {
@@ -610,6 +614,8 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           onClose={() => setIsCheckoutOpen(false)}
         />
       )}
+
+      {receiptOrder && <ReceiptModal store={store} order={receiptOrder} onClose={() => setReceiptOrder(null)} />}
     </div>
   );
 }
