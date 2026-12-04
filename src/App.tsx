@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { LockKeyhole } from 'lucide-react';
 import { useState } from 'react';
 import { Layout, type TabKey } from './components/Layout';
-import { ToastProvider } from './components/Toast';
-import { SessionProvider } from './context/SessionContext';
+import { PinLockModal } from './components/PinLockModal';
+import { ToastProvider, useToast } from './components/Toast';
+import { SessionProvider, useSession } from './context/SessionContext';
 import { db } from './db/dexie';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { InventoryPage } from './pages/InventoryPage';
@@ -14,8 +16,61 @@ import { ShiftPage } from './pages/ShiftPage';
 
 type Screen = TabKey | 'settings';
 
+/** Halaman yang hanya boleh dibuka setelah PIN Pemilik benar, beserta judulnya. */
+const OWNER_ONLY_SCREENS: Partial<Record<Screen, string>> = {
+  inventory: 'Stok',
+  reports: 'Laporan',
+  settings: 'Pengaturan',
+};
+
+/** Pengganti isi halaman selama Mode Pemilik terkunci. Isi halaman aslinya tidak dirender sama sekali. */
+function OwnerGate({ pageTitle }: { pageTitle: string }) {
+  const { staffList, unlockOwner } = useSession();
+  const { showToast } = useToast();
+  // Keypad PIN langsung terbuka saat halaman dibuka; kalau ditutup, tombol di kartu membukanya lagi.
+  const [isPinOpen, setIsPinOpen] = useState(true);
+  const owners = staffList.filter((staff) => staff.role === 'owner');
+
+  return (
+    <div className="pb-24">
+      <h2 className="text-xl font-bold">{pageTitle}</h2>
+      <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
+        <LockKeyhole size={40} className="mx-auto text-stone-400" aria-hidden="true" />
+        <p className="mt-3 font-semibold">Khusus Pemilik</p>
+        <p className="mt-1 text-sm text-stone-600">
+          Halaman ini berisi modal, stok, dan keuangan toko. Masukkan PIN Pemilik untuk membukanya.
+        </p>
+        <button
+          type="button"
+          onClick={() => setIsPinOpen(true)}
+          className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98]"
+        >
+          Masukkan PIN Pemilik
+        </button>
+      </div>
+
+      {isPinOpen && (
+        <PinLockModal
+          title="Masukkan PIN Pemilik"
+          description={`Untuk membuka halaman ${pageTitle}.`}
+          candidates={owners}
+          onSuccess={() => {
+            unlockOwner();
+            showToast('Mode Pemilik terbuka');
+          }}
+          onClose={() => setIsPinOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
 function MainApp() {
+  const { isOwnerUnlocked } = useSession();
   const [screen, setScreen] = useState<Screen>('pos');
+
+  const ownerOnlyTitle = OWNER_ONLY_SCREENS[screen];
+  const isGated = ownerOnlyTitle !== undefined && !isOwnerUnlocked;
 
   return (
     <Layout
@@ -30,9 +85,15 @@ function MainApp() {
       </div>
       {screen === 'shift' && <ShiftPage />}
       {screen === 'expenses' && <ExpensesPage />}
-      {screen === 'inventory' && <InventoryPage />}
-      {screen === 'reports' && <ReportsPage />}
-      {screen === 'settings' && <SettingsPage />}
+      {isGated ? (
+        <OwnerGate key={screen} pageTitle={ownerOnlyTitle} />
+      ) : (
+        <>
+          {screen === 'inventory' && <InventoryPage />}
+          {screen === 'reports' && <ReportsPage />}
+          {screen === 'settings' && <SettingsPage />}
+        </>
+      )}
     </Layout>
   );
 }

@@ -24,7 +24,10 @@ interface SessionContextValue {
   staffList: StaffPin[];
   activeStaff: StaffPin | null;
   setActiveStaffId: (staffId: string) => void;
-  /** Mode Owner. Verifikasi PIN dan kunci otomatis 5 menit dipasang di Phase 5. */
+  /**
+   * Mode Pemilik. Dibuka lewat PIN Pemilik (PinLockModal), dan terkunci lagi saat tombol Kunci ditekan,
+   * kasir diganti, halaman dimuat ulang, atau 5 menit tanpa aktivitas.
+   */
   isOwnerUnlocked: boolean;
   unlockOwner: () => void;
   lockOwner: () => void;
@@ -32,6 +35,10 @@ interface SessionContextValue {
 
 const ACTIVE_STAFF_KEY = 'dkriuk_active_staff_id';
 const NO_STAFF: StaffPin[] = [];
+
+/** Mode Pemilik terkunci otomatis setelah 5 menit tanpa aktivitas. */
+export const OWNER_AUTO_LOCK_MS = 5 * 60 * 1000;
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -102,6 +109,33 @@ export function SessionProvider({ store, children }: { store: Store; children: R
 
   const unlockOwner = useCallback(() => setIsOwnerUnlocked(true), []);
   const lockOwner = useCallback(() => setIsOwnerUnlocked(false), []);
+
+  // Auto-Lock Mode Pemilik: terkunci lagi setelah OWNER_AUTO_LOCK_MS tanpa sentuhan, klik, ketikan, atau gulir.
+  useEffect(() => {
+    if (!isOwnerUnlocked) return;
+
+    let lastActivityAt = Date.now();
+    const lock = () => setIsOwnerUnlocked(false);
+    let timer = window.setTimeout(lock, OWNER_AUTO_LOCK_MS);
+
+    function handleActivity() {
+      lastActivityAt = Date.now();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(lock, OWNER_AUTO_LOCK_MS);
+    }
+    // Timer bisa tertunda saat aplikasi di latar belakang, jadi waktunya dicek lagi saat layar kembali tampil.
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible' && Date.now() - lastActivityAt >= OWNER_AUTO_LOCK_MS) lock();
+    }
+
+    for (const eventName of ACTIVITY_EVENTS) window.addEventListener(eventName, handleActivity, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearTimeout(timer);
+      for (const eventName of ACTIVITY_EVENTS) window.removeEventListener(eventName, handleActivity);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isOwnerUnlocked]);
 
   const value = useMemo<SessionContextValue>(
     () => ({

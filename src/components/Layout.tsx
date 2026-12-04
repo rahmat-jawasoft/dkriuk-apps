@@ -4,6 +4,8 @@ import {
   ChevronDown,
   Cloud,
   HardDrive,
+  Lock,
+  LockOpen,
   Package,
   ReceiptText,
   Settings,
@@ -15,7 +17,9 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useSession } from '../context/SessionContext';
-import type { StaffRole } from '../types/models';
+import type { StaffPin, StaffRole } from '../types/models';
+import { PinLockModal } from './PinLockModal';
+import { useToast } from './Toast';
 
 export type TabKey = 'pos' | 'shift' | 'expenses' | 'inventory' | 'reports';
 
@@ -75,8 +79,14 @@ function SyncBadge() {
   );
 }
 
-function StaffSwitcherSheet({ onClose }: { onClose: () => void }) {
-  const { staffList, activeStaff, setActiveStaffId } = useSession();
+interface StaffSwitcherSheetProps {
+  /** Dipanggil saat staf lain dipilih; PIN-nya diminta oleh Layout. */
+  onSelect: (staff: StaffPin) => void;
+  onClose: () => void;
+}
+
+function StaffSwitcherSheet({ onSelect, onClose }: StaffSwitcherSheetProps) {
+  const { staffList, activeStaff } = useSession();
 
   return (
     <div
@@ -103,7 +113,7 @@ function StaffSwitcherSheet({ onClose }: { onClose: () => void }) {
             <X size={22} aria-hidden="true" />
           </button>
         </div>
-        <p className="mb-4 text-sm text-stone-600">Pilih siapa yang sedang menjaga kasir.</p>
+        <p className="mb-4 text-sm text-stone-600">Pilih siapa yang sedang menjaga kasir, lalu masukkan PIN-nya.</p>
 
         {staffList.length === 0 ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -117,10 +127,7 @@ function StaffSwitcherSheet({ onClose }: { onClose: () => void }) {
                 <li key={staff.id}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveStaffId(staff.id);
-                      onClose();
-                    }}
+                    onClick={() => (isActive ? onClose() : onSelect(staff))}
                     className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-4 text-left transition ${
                       isActive
                         ? 'border-orange-600 bg-orange-50 text-stone-900'
@@ -144,12 +151,27 @@ function StaffSwitcherSheet({ onClose }: { onClose: () => void }) {
 }
 
 export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen, children }: LayoutProps) {
-  const { store, activeStaff } = useSession();
+  const { store, staffList, activeStaff, setActiveStaffId, isOwnerUnlocked, unlockOwner, lockOwner } = useSession();
+  const { showToast } = useToast();
   const [isStaffSheetOpen, setIsStaffSheetOpen] = useState(false);
+  // Staf yang dipilih di "Ganti Kasir" dan sedang menunggu PIN-nya dimasukkan.
+  const [pinStaff, setPinStaff] = useState<StaffPin | null>(null);
+
+  const ownerUsesDefaultPin = staffList.some((staff) => staff.role === 'owner' && staff.must_change_pin);
+
+  function handleStaffVerified(staff: StaffPin) {
+    setActiveStaffId(staff.id);
+    // Masuk sebagai Pemilik (dengan PIN Pemilik) sekaligus membuka Mode Pemilik.
+    if (staff.role === 'owner') unlockOwner();
+    setPinStaff(null);
+    showToast(`Kasir sekarang: ${staff.name}`);
+  }
 
   return (
     <div className="relative mx-auto min-h-dvh max-w-lg bg-[#FFFBF7] text-stone-900">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-stone-200 bg-white px-3">
+      <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
+        {/* Baris utama header (h-14). Baris Mode Pemilik di bawahnya hanya muncul saat terbuka. */}
+        <div className="flex h-14 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-sm font-bold">{store.name}</h1>
           <button
@@ -176,6 +198,33 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
             <Settings size={22} aria-hidden="true" />
           </button>
         </div>
+        </div>
+
+        {isOwnerUnlocked && (
+          <div className="flex items-center justify-between gap-2 border-t border-emerald-200 bg-emerald-50 py-1 pr-2 pl-3 text-emerald-700">
+            <p className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+              <LockOpen size={16} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">Mode Pemilik terbuka</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                lockOwner();
+                showToast('Mode Pemilik dikunci');
+              }}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+            >
+              <Lock size={14} aria-hidden="true" />
+              Kunci
+            </button>
+          </div>
+        )}
+        {isOwnerUnlocked && ownerUsesDefaultPin && (
+          <p role="alert" className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <strong>PIN Pemilik masih PIN bawaan.</strong> Segera ganti di Pengaturan supaya kasir tidak bisa membuka
+            halaman Pemilik.
+          </p>
+        )}
       </header>
 
       <main className="px-4 pt-4">{children}</main>
@@ -203,7 +252,25 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
         })}
       </nav>
 
-      {isStaffSheetOpen && <StaffSwitcherSheet onClose={() => setIsStaffSheetOpen(false)} />}
+      {isStaffSheetOpen && (
+        <StaffSwitcherSheet
+          onSelect={(staff) => {
+            setIsStaffSheetOpen(false);
+            setPinStaff(staff);
+          }}
+          onClose={() => setIsStaffSheetOpen(false)}
+        />
+      )}
+
+      {pinStaff && (
+        <PinLockModal
+          title={`Masukkan PIN ${pinStaff.name}`}
+          description="PIN diperlukan untuk mengganti kasir."
+          candidates={[pinStaff]}
+          onSuccess={handleStaffVerified}
+          onClose={() => setPinStaff(null)}
+        />
+      )}
     </div>
   );
 }

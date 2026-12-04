@@ -61,3 +61,58 @@ export async function verifyPin(pin: string, storedHash: string): Promise<boolea
   }
   return diff === 0;
 }
+
+// ---- Pengaman tebak-tebakan PIN ----
+
+/** Salah PIN sebanyak ini berturut-turut mengunci keypad. */
+export const PIN_MAX_ATTEMPTS = 5;
+/** Lama keypad terkunci. */
+export const PIN_LOCK_MS = 30_000;
+
+export interface PinLockState {
+  /** Jumlah salah berturut-turut sejak terakhir benar atau terakhir terkunci. */
+  failures: number;
+  /** Waktu (epoch ms) keypad boleh dipakai lagi. 0 = tidak terkunci. */
+  lockedUntil: number;
+}
+
+export const EMPTY_PIN_LOCK: PinLockState = { failures: 0, lockedUntil: 0 };
+
+/**
+ * Sisa waktu terkunci dalam milidetik (0 = tidak terkunci). Dibatasi maksimal PIN_LOCK_MS,
+ * supaya jam perangkat yang dimundurkan tidak membuat keypad terkunci berjam-jam.
+ */
+export function getPinLockRemainingMs(state: PinLockState, now: number): number {
+  return Math.min(PIN_LOCK_MS, Math.max(0, state.lockedUntil - now));
+}
+
+/** Keadaan baru setelah satu kali salah PIN. Salah ke-5 berturut-turut mengunci selama PIN_LOCK_MS. */
+export function registerPinFailure(state: PinLockState, now: number): PinLockState {
+  const failures = state.failures + 1;
+  if (failures >= PIN_MAX_ATTEMPTS) return { failures: 0, lockedUntil: now + PIN_LOCK_MS };
+  return { failures, lockedUntil: 0 };
+}
+
+/** Membaca keadaan yang disimpan di localStorage. Isi yang rusak dianggap belum pernah salah. */
+export function parsePinLockState(raw: string | null): PinLockState {
+  if (!raw) return EMPTY_PIN_LOCK;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return EMPTY_PIN_LOCK;
+    const { failures, lockedUntil } = parsed as Record<string, unknown>;
+    if (
+      typeof failures !== 'number' ||
+      typeof lockedUntil !== 'number' ||
+      !Number.isInteger(failures) ||
+      failures < 0 ||
+      failures >= PIN_MAX_ATTEMPTS ||
+      !Number.isFinite(lockedUntil) ||
+      lockedUntil < 0
+    ) {
+      return EMPTY_PIN_LOCK;
+    }
+    return { failures, lockedUntil };
+  } catch {
+    return EMPTY_PIN_LOCK;
+  }
+}
