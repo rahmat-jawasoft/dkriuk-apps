@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 
 const url = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
-const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+// Nama resmi Supabase sekarang "publishable key". Nama lama (anon key) tetap dibaca supaya .env lama tidak rusak.
+const publicKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
 /** Kunci service_role / secret memberi akses penuh tanpa RLS; tidak boleh ada di aplikasi yang dikirim ke browser. */
 function isSecretKey(key: string): boolean {
@@ -17,13 +18,13 @@ function isSecretKey(key: string): boolean {
 }
 
 function buildClient(): SupabaseClient | null {
-  if (url === '' || anonKey === '') return null;
-  if (isSecretKey(anonKey)) {
-    console.error('VITE_SUPABASE_ANON_KEY berisi service_role/secret key. Cloud dimatikan. Pakai anon atau publishable key.');
+  if (url === '' || publicKey === '') return null;
+  if (isSecretKey(publicKey)) {
+    console.error('VITE_SUPABASE_PUBLISHABLE_KEY berisi secret/service_role key. Cloud dimatikan. Pakai publishable key.');
     return null;
   }
   try {
-    return createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    return createClient(url, publicKey, { auth: { persistSession: true, autoRefreshToken: true } });
   } catch (error) {
     console.error('VITE_SUPABASE_URL tidak benar. Cloud dimatikan.', error);
     return null;

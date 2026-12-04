@@ -203,6 +203,20 @@ create trigger set_server_updated_at before insert or update on public.stock_mov
   for each row execute function public.set_server_updated_at();
 
 -- ---------- Hak akses tabel: hanya pengguna yang sudah login; tanpa DELETE (data tidak pernah dihapus) ----------
+-- Proyek Supabase bisa otomatis memberi semua hak ke anon dan authenticated untuk tabel baru.
+-- Hak itu dicabut dulu, lalu diberikan lagi seperlunya saja.
+revoke all on
+  public.stores,
+  public.staff_pins,
+  public.categories,
+  public.stock_items,
+  public.menu_items,
+  public.shifts,
+  public.orders,
+  public.expenses,
+  public.stock_movements
+from anon, authenticated;
+
 grant usage on schema public to authenticated;
 grant select, insert, update on
   public.stores,

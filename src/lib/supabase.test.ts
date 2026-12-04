@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { describeAuthError, isCloudConfigured, signInWithEmail, signUpWithEmail, supabase } from './supabase';
 
-describe('tanpa .env (VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY kosong)', () => {
+describe('tanpa .env (VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY kosong)', () => {
+  it('tes selalu berjalan tanpa alamat Supabase, walaupun file .env sudah diisi', () => {
+    expect(import.meta.env.VITE_SUPABASE_URL ?? '').toBe('');
+    expect(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').toBe('');
+    expect(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').toBe('');
+  });
+
   it('client null dan cloud dianggap belum disetel, tanpa error saat modul dimuat', () => {
     expect(supabase).toBeNull();
     expect(isCloudConfigured).toBe(false);
