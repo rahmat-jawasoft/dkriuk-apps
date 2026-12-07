@@ -128,6 +128,8 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
   // Keyboard fisik (laptop/tablet dengan keyboard).
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      // Biarkan Enter membuka/menutup petunjuk, bukan mencoba PIN yang sedang diketik.
+      if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('summary')) return;
       if (event.key === 'Escape') onClose();
       else if (/^\d$/.test(event.key)) pressDigit(event.key);
       else if (event.key === 'Backspace') pressBackspace();
@@ -228,6 +230,11 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
           </button>
         </div>
         <p className="mt-3 text-center text-xs text-stone-600">PIN 4 sampai 6 angka. Tekan tanda centang jika sudah.</p>
+        <details className="mt-2 text-sm text-stone-700">
+          <summary className="cursor-pointer py-3 font-semibold text-orange-700">Lupa PIN?</summary>
+          <p>Jika PIN kasir terlupa, minta Pemilik membuka Pengaturan → Staf &amp; PIN → Ubah / Ganti PIN di samping nama kasir.</p>
+          <p className="mt-2">Jika PIN Pemilik terlupa, Pemilik lain yang masih memiliki akses dapat menggantinya dari menu yang sama. Mengganti kata sandi akun cloud tidak mengubah PIN.</p>
+        </details>
       </div>
     </div>
   );

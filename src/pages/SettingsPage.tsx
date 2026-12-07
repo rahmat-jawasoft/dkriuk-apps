@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, Plus, QrCode, Upload, X } from 'lucide-react';
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { CloudAuthForm } from '../components/CloudAuthForm';
+import { PasswordInput } from '../components/PasswordInput';
 import { useToast } from '../components/Toast';
 import { useSession, type SyncStatus } from '../context/SessionContext';
 import { ActionError, saveStaff, updateStore, type ActionErrorCode } from '../db/actions';
@@ -17,7 +18,7 @@ import {
 } from '../lib/backup';
 import { formatTanggal } from '../lib/format';
 import { compressQrisImage, QRIS_ERROR_MESSAGES, QrisImageError } from '../lib/image';
-import { isCloudConfigured, supabase, type CloudUser } from '../lib/supabase';
+import { isCloudConfigured, PASSWORD_RESET_PATH, supabase, type CloudUser } from '../lib/supabase';
 import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, connectLocalStoreToCloud, createSupabaseRemote } from '../lib/sync';
 import type { OjolChannel, StaffPin, StaffRole } from '../types/models';
 
@@ -435,30 +436,30 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
         <label htmlFor={ids.pin} className={`mt-4 ${LABEL}`}>
           {staff ? 'PIN Baru' : 'PIN'}
         </label>
-        <input
+        <PasswordInput
           id={ids.pin}
-          type="password"
+          fieldName="PIN baru"
           inputMode="numeric"
           value={pin}
           onChange={(event) => setPin(onlyDigits(event.target.value))}
           autoComplete="new-password"
           placeholder="4 sampai 6 angka"
-          className={`mt-1 tabular-nums ${FIELD}`}
+          className={`tabular-nums ${FIELD}`}
         />
         {staff && <p className={HINT}>Kosongkan jika PIN tidak diganti.</p>}
 
         <label htmlFor={ids.confirm} className={`mt-4 ${LABEL}`}>
           Ulangi PIN
         </label>
-        <input
+        <PasswordInput
           id={ids.confirm}
-          type="password"
+          fieldName="ulangan PIN"
           inputMode="numeric"
           value={confirmPin}
           onChange={(event) => setConfirmPin(onlyDigits(event.target.value))}
           autoComplete="new-password"
           placeholder="Ketik PIN yang sama"
-          className={`mt-1 tabular-nums ${FIELD}`}
+          className={`tabular-nums ${FIELD}`}
         />
 
         {staff && (
@@ -645,6 +646,11 @@ function CloudCard() {
         {pendingSyncCount > 0 && syncStatus !== 'synced' && <span className="tabular-nums"> ({pendingSyncCount} data antre)</span>}
       </p>
       {syncStatus === 'error' && syncError && <FormError message={syncError} />}
+      {!needsLogin && isCloudConfigured && (
+        <a href={PASSWORD_RESET_PATH} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-orange-700 underline">
+          Lupa kata sandi akun toko?
+        </a>
+      )}
 
       {needsLogin ? (
         <div className="mt-3 rounded-xl border border-stone-200 p-3">

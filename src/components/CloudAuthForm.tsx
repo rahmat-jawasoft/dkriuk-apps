@@ -1,9 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
-import { signInWithEmail, signOutCloud, signUpWithEmail, type CloudUser } from '../lib/supabase';
+import { MIN_CLOUD_PASSWORD_LENGTH, signInWithEmail, signOutCloud, signUpWithEmail, type CloudUser } from '../lib/supabase';
+import { PasswordInput } from './PasswordInput';
+import { RequestResetForm } from './PasswordRecovery';
 
 type Mode = 'signup' | 'signin';
-
-const MIN_PASSWORD_LENGTH = 8;
 
 interface CloudAuthFormProps {
   /** Tab yang terbuka lebih dulu. */
@@ -31,6 +31,9 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [resetRequested, setResetRequested] = useState(false);
+
+  if (resetRequested) return <RequestResetForm initialEmail={email} onBack={() => setResetRequested(false)} />;
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -46,8 +49,8 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
       setError('Alamat email tidak benar. Contoh: nama@gmail.com');
       return;
     }
-    if (mode === 'signup' && password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`);
+    if (mode === 'signup' && password.length < MIN_CLOUD_PASSWORD_LENGTH) {
+      setError(`Kata sandi minimal ${MIN_CLOUD_PASSWORD_LENGTH} karakter.`);
       return;
     }
     if (password === '') {
@@ -92,6 +95,7 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
             <button
               key={key}
               type="button"
+              disabled={isBusy}
               role="tab"
               aria-selected={mode === key}
               onClick={() => switchMode(key)}
@@ -124,15 +128,23 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
       <label htmlFor={passwordFieldId} className="mt-3 block text-sm font-semibold">
         Kata Sandi
       </label>
-      <input
+      <PasswordInput
+        key={mode}
         id={passwordFieldId}
-        type="password"
+        fieldName="kata sandi"
         value={password}
         onChange={(event) => setPassword(event.target.value)}
         autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-        placeholder={mode === 'signup' ? `Minimal ${MIN_PASSWORD_LENGTH} karakter` : 'Kata sandi akun toko'}
-        className={`mt-1 ${FIELD}`}
+        placeholder={mode === 'signup' ? `Minimal ${MIN_CLOUD_PASSWORD_LENGTH} karakter` : 'Kata sandi akun toko'}
+        className={FIELD}
       />
+      {mode === 'signin' && (
+        <button type="button" disabled={isBusy} className="min-h-11 text-sm font-semibold text-orange-700 underline" onClick={() => {
+          setPassword(''); setError(''); setInfo(''); setResetRequested(true);
+        }}>
+          Lupa kata sandi?
+        </button>
+      )}
       {mode === 'signup' && (
         <p className="mt-1 text-sm text-stone-600">Ini kata sandi akun toko, bukan PIN kasir. Catat di tempat aman.</p>
       )}

@@ -17,6 +17,21 @@ function isSecretKey(key: string): boolean {
   }
 }
 
+export const PASSWORD_RESET_PATH = '/reset-password';
+
+// Tangkap jenis tautan sebelum SDK memproses dan menghapus fragment. Jangan simpan token sendiri.
+export function classifyRecoveryLink({ pathname, search, hash }: Pick<Location, 'pathname' | 'search' | 'hash'>): 'none' | 'request' | 'callback' | 'invalid' {
+  const query = new URLSearchParams(search);
+  const fragment = new URLSearchParams(hash.replace(/^#/, ''));
+  const recovery = fragment.get('type') === 'recovery';
+  if (!recovery && pathname !== PASSWORD_RESET_PATH && pathname !== `${PASSWORD_RESET_PATH}/`) return 'none';
+  if (fragment.has('error') || fragment.has('error_code') || query.has('error') || query.has('error_code')) return 'invalid';
+  if (recovery && fragment.get('access_token') && fragment.get('refresh_token')) return 'callback';
+  return !hash && !query.has('code') ? 'request' : 'invalid';
+}
+
+export const recoveryRoute = typeof window === 'undefined' ? 'none' : classifyRecoveryLink(window.location);
+
 function buildClient(): SupabaseClient | null {
   if (url === '' || publicKey === '') return null;
   if (isSecretKey(publicKey)) {
@@ -24,7 +39,11 @@ function buildClient(): SupabaseClient | null {
     return null;
   }
   try {
-    return createClient(url, publicKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Jangan gunakan sesi toko yang tersimpan (atau menimpanya) ketika tautan email dibuka di HP kasir.
+    return createClient(url, publicKey, { auth: recoveryRoute === 'none'
+      ? { persistSession: true, autoRefreshToken: true }
+      : { storageKey: 'dkriuk-password-recovery', persistSession: false, autoRefreshToken: false,
+          flowType: 'implicit', detectSessionInUrl: recoveryRoute === 'callback' } });
   } catch (error) {
     console.error('VITE_SUPABASE_URL tidak benar. Cloud dimatikan.', error);
     return null;
@@ -146,4 +165,49 @@ export async function getCloudUser(): Promise<CloudUser | null> {
   } catch {
     return null;
   }
+}
+
+export const MIN_CLOUD_PASSWORD_LENGTH = 8;
+export const INVALID_RECOVERY_LINK = 'Tautan tidak berlaku atau sudah kedaluwarsa. Minta tautan baru.';
+
+/** Tidak membedakan email yang terdaftar dan yang tidak terdaftar. */
+export async function requestPasswordReset(email: string): Promise<string | null> {
+  if (!supabase) return 'Pemulihan kata sandi memerlukan koneksi ke Supabase.';
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: new URL(PASSWORD_RESET_PATH, window.location.origin).href,
+    });
+    if (!error || ['user_not_found', 'email_not_found'].includes(error.code ?? '')) return null;
+    if (error.status === 429 || error.code?.includes('rate_limit')) return 'Tunggu beberapa menit sebelum meminta tautan lagi.';
+  } catch { /* Jangan tampilkan respons server atau data akun. */ }
+  return 'Permintaan belum berhasil. Periksa internet lalu coba lagi.';
+}
+
+/** Pada route callback, SDK memvalidasi token dari email dan hanya menyimpan sesi ini di memori. */
+export async function getRecoveryAccount(): Promise<CloudUser | null> {
+  if (!supabase || recoveryRoute !== 'callback') return null;
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    return !error && data.user ? toCloudUser(data.user) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function finishPasswordReset(accountId: string, password: string): Promise<string | null> {
+  if (!supabase || recoveryRoute !== 'callback') return INVALID_RECOVERY_LINK;
+  if (password.length < MIN_CLOUD_PASSWORD_LENGTH) return `Kata sandi minimal ${MIN_CLOUD_PASSWORD_LENGTH} karakter.`;
+  const account = await getRecoveryAccount();
+  if (!account || account.id !== accountId) return INVALID_RECOVERY_LINK;
+  try {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (!error) {
+      await signOutCloud(); // Hanya sesi tautan; bukan sesi toko yang tersimpan di browser.
+      return null;
+    }
+    if (error.code === 'same_password') return 'Gunakan kata sandi yang berbeda dari sebelumnya.';
+    if (error.code === 'weak_password') return 'Kata sandi belum memenuhi syarat keamanan. Coba kata sandi yang lebih kuat.';
+    if (error.status === 401 || error.status === 403) return INVALID_RECOVERY_LINK;
+  } catch { /* Jangan catat isi permintaan atau token tautan. */ }
+  return 'Kata sandi belum berhasil diubah. Coba lagi.';
 }

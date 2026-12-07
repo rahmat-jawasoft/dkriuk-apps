@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { LockKeyhole } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Layout, type TabKey } from './components/Layout';
 import { PinLockModal } from './components/PinLockModal';
+import { PasswordRecoveryPage } from './components/PasswordRecovery';
+import { classifyRecoveryLink, recoveryRoute } from './lib/supabase';
 import { ToastProvider, useToast } from './components/Toast';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { db } from './db/dexie';
@@ -121,6 +123,16 @@ function StoreGuard() {
 }
 
 export default function App() {
+  useEffect(() => {
+    // Tautan email kedua kadang hanya mengubah fragment di tab yang sudah terbuka.
+    // Mulai sesi terisolasi yang baru; abaikan fragment kosong saat SDK membersihkan URL.
+    const onHashChange = () => {
+      if (window.location.hash && classifyRecoveryLink(window.location) !== 'none') window.location.reload();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  if (recoveryRoute !== 'none') return <PasswordRecoveryPage />;
   return (
     <ToastProvider>
       <StoreGuard />
