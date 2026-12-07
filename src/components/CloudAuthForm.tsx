@@ -138,16 +138,22 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
         placeholder={mode === 'signup' ? `Minimal ${MIN_CLOUD_PASSWORD_LENGTH} karakter` : 'Kata sandi akun toko'}
         className={FIELD}
       />
-      {mode === 'signin' && (
-        <button type="button" disabled={isBusy} className="min-h-11 text-sm font-semibold text-orange-700 underline" onClick={() => {
-          setPassword(''); setError(''); setInfo(''); setResetRequested(true);
-        }}>
-          Lupa kata sandi?
-        </button>
-      )}
       {mode === 'signup' && (
         <p className="mt-1 text-sm text-stone-600">Ini kata sandi akun toko, bukan PIN kasir. Catat di tempat aman.</p>
       )}
+      <button
+        type="button"
+        disabled={isBusy}
+        className="min-h-11 text-sm font-semibold text-orange-700 underline underline-offset-2"
+        onClick={() => {
+          setPassword('');
+          setError('');
+          setInfo('');
+          setResetRequested(true);
+        }}
+      >
+        Lupa kata sandi?
+      </button>
 
       {info !== '' && (
         <p role="status" className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700">
