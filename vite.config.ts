@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['dkriuk-192.png', 'dkriuk-512.png'],
       manifest: {
         name: 'Dkriuk - Kasir Ayam Goreng',
         short_name: 'Dkriuk',
@@ -21,9 +21,9 @@ export default defineConfig({
         orientation: 'portrait',
         start_url: '/',
         icons: [
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'dkriuk-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'dkriuk-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'dkriuk-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

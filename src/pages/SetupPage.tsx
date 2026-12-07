@@ -1,4 +1,4 @@
-import { Check, Store as StoreIcon } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { CloudAuthForm } from '../components/CloudAuthForm';
 import { useToast } from '../components/Toast';
@@ -54,9 +54,7 @@ export function SetupPage() {
   return (
     <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-[#FFFBF7] px-4 py-8 text-stone-900">
       <div className="mb-6 text-center">
-        <div className="mx-auto mb-4 grid h-20 w-20 place-items-center rounded-3xl bg-orange-600 text-white">
-          <StoreIcon size={40} aria-hidden="true" />
-        </div>
+        <img src="/dkriuk-192.png" width={80} height={80} alt="" className="mx-auto mb-4 rounded-3xl" />
         <h1 className="text-2xl font-bold">Dkriuk</h1>
         <p className="mt-1 text-stone-600">Kasir &amp; keuangan gerobak ayam goreng</p>
       </div>
