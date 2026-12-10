@@ -43,6 +43,7 @@ export interface SyncRemote {
   upsert(table: SyncTableName, rows: Record<string, unknown>[]): Promise<RemoteError | null>;
   /** Id toko milik akun yang sedang masuk (dibatasi RLS). */
   listOwnStoreIds(): Promise<{ ids: string[]; error: RemoteError | null }>;
+  readStorePage(table: SyncTableName, storeId: string, afterId: string | null): Promise<Record<string, unknown>[]>;
 }
 
 export function createSupabaseRemote(client: SupabaseClient): SyncRemote {
@@ -54,6 +55,14 @@ export function createSupabaseRemote(client: SupabaseClient): SyncRemote {
       } catch (cause) {
         return { message: cause instanceof Error ? cause.message : 'Server tidak terjangkau', status: 0 };
       }
+    },
+    async readStorePage(table, storeId, afterId) {
+      let query = client.from(table).select('*').eq(table === 'stores' ? 'id' : 'store_id', storeId)
+        .order('id', { ascending: true }).limit(500);
+      if (afterId !== null) query = query.gt('id', afterId);
+      const { data, error } = await query;
+      if (error || !data) throw new CloudSetupError('SERVER_TIDAK_TERJANGKAU');
+      return data;
     },
     async listOwnStoreIds() {
       try {
@@ -147,7 +156,7 @@ export function pushQueue(remote: SyncRemote, options: { batchSize?: number } = 
 export type CloudSetupErrorCode =
   | 'SERVER_TIDAK_TERJANGKAU'
   | 'AKUN_SUDAH_PUNYA_TOKO'
-  | 'TOKO_SUDAH_ADA_DI_CLOUD'
+  | 'MULTIPLE_CLOUD_STORES' | 'LOCAL_DATA_PRESENT' | 'INVALID_CLOUD_DATA'
   | 'BUKAN_PEMILIK_TOKO';
 
 export class CloudSetupError extends Error {
@@ -163,8 +172,9 @@ export class CloudSetupError extends Error {
 export const CLOUD_SETUP_ERROR_MESSAGES: Record<CloudSetupErrorCode, string> = {
   SERVER_TIDAK_TERJANGKAU: 'Tidak bisa menghubungi server. Periksa internet lalu coba lagi.',
   AKUN_SUDAH_PUNYA_TOKO: 'Akun ini sudah punya data toko. Gunakan email lain.',
-  TOKO_SUDAH_ADA_DI_CLOUD:
-    'Akun ini sudah punya data toko di cloud. Membuka toko yang sama di HP lain belum tersedia di versi ini.',
+  MULTIPLE_CLOUD_STORES: 'Akun ini memiliki lebih dari satu toko. Tidak ada data yang diambil. Hubungi pengelola toko.',
+  LOCAL_DATA_PRESENT: 'HP ini sudah menyimpan data toko. Data yang ada tidak diganti.',
+  INVALID_CLOUD_DATA: 'Data toko di cloud belum lengkap. Jika HP lama masih tersedia, sinkronkan dulu, lalu coba masuk lagi.',
   BUKAN_PEMILIK_TOKO: 'Akun ini bukan pemilik toko di HP ini. Masuk dengan email yang dipakai saat menghubungkan toko.',
 };
 
@@ -174,15 +184,64 @@ async function fetchOwnStoreIds(remote: SyncRemote): Promise<string[]> {
   return ids;
 }
 
-/**
- * Daftar/masuk di perangkat yang belum punya toko: membuat toko baru milik akun itu beserta data contoh.
- * Jika akun sudah punya toko di cloud, ditolak (menarik data ke perangkat baru dikerjakan di Phase 9),
- * supaya tidak tercipta toko kedua berisi data contoh untuk akun yang sama.
- */
-export async function createCloudStoreOnEmptyDevice(remote: SyncRemote, ownerUserId: string): Promise<Store> {
-  const remoteStoreIds = await fetchOwnStoreIds(remote);
-  if (remoteStoreIds.length > 0) throw new CloudSetupError('TOKO_SUDAH_ADA_DI_CLOUD');
-  return createCloudStore(ownerUserId);
+type CloudRow = Record<string, unknown> & { id: string };
+
+function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId: string, ownerId: string): CloudRow {
+  if (typeof row.id !== 'string' || !row.id ||
+      (table === 'stores' ? row.id !== storeId || row.owner_user_id !== ownerId : row.store_id !== storeId)) {
+    throw new CloudSetupError('INVALID_CLOUD_DATA');
+  }
+  const local: CloudRow = { ...row, id: row.id };
+  delete local.server_updated_at;
+  // IndexedDB menyaring tanggal sebagai string UTC. Samakan +00:00 dari PostgreSQL dengan ISO ...Z dari kasir.
+  for (const key of ['updated_at', 'created_at', 'opened_at', 'closed_at']) {
+    if (local[key] == null) continue;
+    const value = local[key];
+    if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new CloudSetupError('INVALID_CLOUD_DATA');
+    local[key] = new Date(value).toISOString();
+  }
+  return local;
+}
+
+/** Perangkat kosong: buat toko untuk akun baru, atau ambil toko yang sudah dimiliki akun ini. */
+export async function openCloudStoreOnEmptyDevice(remote: SyncRemote, ownerUserId: string): Promise<Store> {
+  const ids = await fetchOwnStoreIds(remote);
+  if (ids.length === 0) {
+    const store = await createCloudStore(ownerUserId);
+    if (store.owner_user_id !== ownerUserId) throw new CloudSetupError('LOCAL_DATA_PRESENT');
+    return store;
+  }
+  if (ids.length !== 1) throw new CloudSetupError('MULTIPLE_CLOUD_STORES');
+  const [storeId] = ids;
+  const snapshot = new Map<SyncTableName, CloudRow[]>();
+  for (const table of PUSH_TABLE_ORDER) {
+    const rows: CloudRow[] = [];
+    let afterId: string | null = null;
+    for (;;) {
+      const page = await remote.readStorePage(table, storeId, afterId);
+      if (page.length === 0) break; // Batas baris Supabase dapat lebih kecil dari ukuran yang diminta.
+      for (const row of page) {
+        const local = toLocalRow(row, table, storeId, ownerUserId);
+        if (afterId !== null && local.id <= afterId) throw new CloudSetupError('INVALID_CLOUD_DATA');
+        rows.push(local);
+        afterId = local.id;
+      }
+    }
+    snapshot.set(table, rows);
+  }
+  if (snapshot.get('stores')?.length !== 1 || !snapshot.get('staff_pins')?.some(
+    staff => staff.role === 'owner' && staff.is_active === true && typeof staff.pin_hash === 'string' && staff.pin_hash.length > 0,
+  )) throw new CloudSetupError('INVALID_CLOUD_DATA');
+
+  // Jangan buka kasir setengah jadi. Pemeriksaan kosong juga melindungi data yang dibuat tab lain selama unduhan.
+  return db.transaction('rw', db.tables, async () => {
+    for (const table of db.tables) {
+      if (await table.count()) throw new CloudSetupError('LOCAL_DATA_PRESENT');
+    }
+    for (const [name, rows] of snapshot) await db.table(name).bulkAdd(rows);
+    // Ini salinan dari cloud, bukan perubahan lokal: jangan buat antrean push.
+    return (await db.stores.get(storeId))!;
+  });
 }
 
 /**

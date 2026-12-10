@@ -4,7 +4,7 @@ import { CloudAuthForm } from '../components/CloudAuthForm';
 import { useToast } from '../components/Toast';
 import { createLocalStore } from '../db/seed';
 import { supabase, type CloudUser } from '../lib/supabase';
-import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, createCloudStoreOnEmptyDevice, createSupabaseRemote } from '../lib/sync';
+import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, openCloudStoreOnEmptyDevice, createSupabaseRemote } from '../lib/sync';
 
 const KEUNTUNGAN_LOKAL = [
   'Tetap bisa dipakai saat internet mati',
@@ -20,6 +20,7 @@ const KEUNTUNGAN_LOKAL = [
 export function SetupPage() {
   const { showToast } = useToast();
   const [isBusy, setIsBusy] = useState(false);
+  const [isOpeningCloud, setIsOpeningCloud] = useState(false);
 
   // crypto.subtle (untuk hash PIN) hanya tersedia di HTTPS atau localhost.
   const canHashPin = window.isSecureContext && typeof globalThis.crypto?.subtle !== 'undefined';
@@ -37,17 +38,20 @@ export function SetupPage() {
     }
   }
 
-  /** Setelah Daftar/Masuk berhasil: buat toko milik akun itu. Mengembalikan pesan error, atau null jika berhasil. */
+  /** Akun lama mengambil data dari cloud; hanya akun tanpa toko yang mendapat data contoh. */
   async function handleCloudAuthenticated(user: CloudUser): Promise<string | null> {
     if (!supabase) return 'Cloud belum disetel di aplikasi ini.';
+    setIsOpeningCloud(true);
     try {
-      await createCloudStoreOnEmptyDevice(createSupabaseRemote(supabase), user.id);
+      await openCloudStoreOnEmptyDevice(createSupabaseRemote(supabase), user.id);
       showToast('Toko siap dipakai dan terhubung ke cloud!');
       return null;
     } catch (error) {
       if (error instanceof CloudSetupError) return CLOUD_SETUP_ERROR_MESSAGES[error.code];
       console.error('Gagal menyiapkan toko cloud', error);
-      return 'Gagal menyiapkan toko. Coba lagi.';
+      return 'Gagal membuka toko. Periksa koneksi internet lalu coba masuk lagi.';
+    } finally {
+      setIsOpeningCloud(false);
     }
   }
 
@@ -70,13 +74,17 @@ export function SetupPage() {
         <section className="mb-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs" aria-label="Akun Toko">
           <h2 className="font-bold">Pakai Akun Toko</h2>
           <p className="mt-1 mb-3 text-sm text-stone-600">
-            Data toko ikut tersimpan di cloud, jadi tidak hilang kalau HP rusak. Jualan tetap bisa saat internet mati.
+            Sudah punya toko? Pilih Masuk dengan email yang sama untuk mengambil data terakhir yang sudah terkirim ke cloud.
+            Untuk pindah kasir ke HP ini, selesaikan penjualan dan sinkronkan HP lama dulu jika masih bisa diakses.
           </p>
-          <CloudAuthForm
-            initialMode="signup"
-            onAuthenticated={handleCloudAuthenticated}
-            submitLabel={{ signup: 'Daftar & Buat Toko', signin: 'Masuk' }}
-          />
+          <fieldset disabled={isBusy}>
+            <CloudAuthForm
+              initialMode="signup"
+              onAuthenticated={handleCloudAuthenticated}
+              submitLabel={{ signup: 'Daftar & Buat Toko', signin: 'Masuk' }}
+            />
+          </fieldset>
+          {isOpeningCloud && <p role="status" className="mt-2 text-sm text-stone-600">Menyiapkan data toko di HP ini...</p>}
         </section>
       )}
 
@@ -95,7 +103,7 @@ export function SetupPage() {
         <button
           type="button"
           onClick={handleUseLocalMode}
-          disabled={isBusy || !canHashPin}
+          disabled={isBusy || isOpeningCloud || !canHashPin}
           className={`mt-4 min-h-12 w-full rounded-xl px-4 font-semibold transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${
             supabase ? 'bg-stone-100 text-stone-800 hover:bg-stone-200' : 'bg-orange-600 text-white hover:bg-orange-700'
           }`}

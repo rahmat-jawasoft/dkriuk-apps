@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { addExpense, completeOrder, linkStoreToOwner, openShift, saveRecord, type SyncTableName } from '../db/actions';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addExpense, completeOrder, linkStoreToOwner, openShift, saveRecord, saveStaff, type SyncTableName } from '../db/actions';
+import { verifyPin } from './crypto';
 import { db } from '../db/dexie';
 import { createLocalStore } from '../db/seed';
 import type { Store, SyncQueueItem } from '../types/models';
 import {
   connectLocalStoreToCloud,
-  createCloudStoreOnEmptyDevice,
+  openCloudStoreOnEmptyDevice,
   PUSH_TABLE_ORDER,
   pushQueue,
   sortQueueForPush,
@@ -46,6 +47,13 @@ class FakeRemote implements SyncRemote {
       ids: stores.filter((store) => this.ownerOfStores === null || store.owner_user_id === this.ownerOfStores).map((store) => String(store.id)),
       error: null,
     };
+  }
+
+  async readStorePage(table: SyncTableName, storeId: string, afterId: string | null): Promise<Row[]> {
+    return [...(this.tables.get(table)?.values() ?? [])]
+      .filter(row => (table === 'stores' ? row.id : row.store_id) === storeId && (afterId === null || String(row.id) > afterId))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+      .slice(0, 500);
   }
 
   count(table: SyncTableName): number {
@@ -384,11 +392,11 @@ describe('connectLocalStoreToCloud', () => {
   });
 });
 
-describe('createCloudStoreOnEmptyDevice', () => {
+describe('openCloudStoreOnEmptyDevice', () => {
   it('akun baru di perangkat kosong: toko ber-id acak milik akun itu + data contoh, semuanya antre', async () => {
     const remote = new FakeRemote();
 
-    const store = await createCloudStoreOnEmptyDevice(remote, USER_ID);
+    const store = await openCloudStoreOnEmptyDevice(remote, USER_ID);
 
     expect(store.owner_user_id).toBe(USER_ID);
     expect(store.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -402,21 +410,86 @@ describe('createCloudStoreOnEmptyDevice', () => {
     expect(await db.sync_queue.count()).toBe(0);
   });
 
-  it('akun yang sudah punya toko di cloud: ditolak dan tidak ada data contoh yang dibuat', async () => {
+  it('HP pengganti menerima toko, PIN yang sudah diganti, dan transaksi dari HP pertama tanpa push ulang', async () => {
     const remote = new FakeRemote();
-    await remote.upsert('stores', [{ id: 'toko-di-cloud', owner_user_id: USER_ID }]);
-
-    await expect(createCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'TOKO_SUDAH_ADA_DI_CLOUD' });
-
-    expect(await tableCounts()).toMatchObject({ stores: 0, staff_pins: 0, menu_items: 0 });
+    const store = await buatTokoLokalBerisi();
+    const owner = (await db.staff_pins.toArray()).find(p => p.role === 'owner')!;
+    await saveStaff({ storeId: store.id, staffId: owner.id, name: owner.name, role: 'owner', pin: '482913' });
+    await linkStoreToOwner(store.id, USER_ID);
+    await pushQueue(remote);
+    const firstDevice = await Promise.all(PUSH_TABLE_ORDER.map(t => db.table(t).toArray()));
+    const sent = remote.calls.length;
+    await db.delete(); await db.open(); // Perangkat kedua: IndexedDB kosong, akun dan data cloud tetap sama.
+    expect((await openCloudStoreOnEmptyDevice(remote, USER_ID)).id).toBe(store.id);
+    expect(await Promise.all(PUSH_TABLE_ORDER.map(t => db.table(t).toArray()))).toEqual(firstDevice);
+    expect(await verifyPin('482913', (await db.staff_pins.get(owner.id))!.pin_hash)).toBe(true);
     expect(await db.sync_queue.count()).toBe(0);
+    expect(remote.calls).toHaveLength(sent);
+  });
+
+  async function populatedCloud() {
+    const remote = new FakeRemote();
+    const store = await createLocalStore();
+    await linkStoreToOwner(store.id, USER_ID);
+    await pushQueue(remote);
+    await db.delete(); await db.open();
+    return { store, remote };
+  }
+
+  it('mengambil lebih dari 1.000 baris dan menormalkan tanggal server untuk laporan lokal', async () => {
+    const { store, remote } = await populatedCloud();
+    const date = '2026-12-10T22:00:00+07:00';
+    await remote.upsert('expenses', Array.from({ length: 1250 }, (_, i) => ({
+      id: String(i).padStart(5, '0'), store_id: store.id, created_at: date, updated_at: date, server_updated_at: date,
+    })));
+    await openCloudStoreOnEmptyDevice(remote, USER_ID);
+    expect(await db.expenses.count()).toBe(1250);
+    const last = await db.expenses.get('01249');
+    expect(last?.created_at).toBe('2026-12-10T15:00:00.000Z');
+    expect(last).not.toHaveProperty('server_updated_at');
+  });
+
+  it('gagal di tengah unduhan: tidak ada data parsial dan bisa dicoba lagi', async () => {
+    const { remote, store } = await populatedCloud();
+    const read = vi.spyOn(remote, 'readStorePage');
+    const normalRead = FakeRemote.prototype.readStorePage.bind(remote);
+    read.mockImplementation((table, id, cursor) => table === 'stock_items' ? Promise.reject(new Error('offline')) : normalRead(table, id, cursor));
+    await expect(openCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toThrow('offline');
+    expect(Object.values(await tableCounts()).every(count => count === 0)).toBe(true);
+    read.mockRestore();
+    expect((await openCloudStoreOnEmptyDevice(remote, USER_ID)).id).toBe(store.id);
+  });
+
+  it('tidak membuka toko yang tidak punya PIN Pemilik aktif atau milik akun lain', async () => {
+    const { remote, store } = await populatedCloud();
+    await expect(openCloudStoreOnEmptyDevice(remote, OTHER_USER_ID)).rejects.toMatchObject({ code: 'INVALID_CLOUD_DATA' });
+    remote.tables.get('staff_pins')?.clear();
+    await expect(openCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'INVALID_CLOUD_DATA' });
+    expect(await db.stores.get(store.id)).toBeUndefined();
+    expect(await db.sync_queue.count()).toBe(0);
+  });
+
+  it('tidak memilih toko secara sembarang jika akun memiliki beberapa toko', async () => {
+    const { remote } = await populatedCloud();
+    await remote.upsert('stores', [{ id: 'other', owner_user_id: USER_ID }]);
+    await expect(openCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'MULTIPLE_CLOUD_STORES' });
+    expect(await db.stores.count()).toBe(0);
+  });
+
+  it('tidak menimpa toko dan antrean lokal yang ada', async () => {
+    const { remote } = await populatedCloud();
+    const local = await createLocalStore('Toko lokal');
+    const pending = await db.sync_queue.toArray();
+    await expect(openCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'LOCAL_DATA_PRESENT' });
+    expect(await db.stores.toArray()).toEqual([local]);
+    expect(await db.sync_queue.toArray()).toEqual(pending);
   });
 
   it('server tidak terjangkau: ditolak dan tidak ada toko yang dibuat', async () => {
     const remote = new FakeRemote();
     remote.storeIdsError = { message: 'Failed to fetch', status: 0 };
 
-    await expect(createCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'SERVER_TIDAK_TERJANGKAU' });
+    await expect(openCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'SERVER_TIDAK_TERJANGKAU' });
     expect(await db.stores.count()).toBe(0);
   });
 });
