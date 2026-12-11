@@ -67,6 +67,7 @@ export interface StockItem {
   id: string;
   store_id: string;
   name: string;                   // Contoh: "Ayam Potong Segar", "Tepung Bumbu (kg)", "Box Nasi"
+  category_name?: string | null;  // Tidak ada pada stok/cadangan lama; terpisah dari kategori menu.
   unit: string;                   // "potong" | "ekor" | "kg" | "pcs"
   current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
   min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty

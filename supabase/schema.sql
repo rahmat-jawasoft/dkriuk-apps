@@ -73,6 +73,9 @@ create table if not exists public.stock_items (
   server_updated_at timestamptz not null default now()
 );
 
+-- Berlaku juga untuk toko yang sudah berjalan; stok lama tetap valid tanpa kategori.
+alter table public.stock_items add column if not exists category_name varchar(40);
+
 create table if not exists public.menu_items (
   id uuid primary key,
   store_id uuid not null references public.stores (id),

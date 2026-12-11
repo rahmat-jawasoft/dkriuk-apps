@@ -31,6 +31,7 @@ import type {
   Store,
   SyncQueueItem,
 } from '../types/models';
+import { normalizeStockCategory, STOCK_CATEGORY_MAX_LENGTH } from '../lib/stockCategories';
 import { db } from './dexie';
 
 export type SyncTableName = SyncQueueItem['table_name'];
@@ -50,6 +51,7 @@ export type ActionErrorCode =
   | 'STOK_TIDAK_CUKUP'
   | 'UANG_KURANG'
   | 'STOK_TIDAK_DITEMUKAN'
+  | 'INVALID_STOCK_CATEGORY'
   | 'KATEGORI_TIDAK_DITEMUKAN'
   | 'MENU_TIDAK_DITEMUKAN'
   | 'STAF_TIDAK_DITEMUKAN'
@@ -460,6 +462,7 @@ export interface SaveStockItemInput {
   /** Kosong = bahan stok baru. */
   stockItemId?: string;
   name: string;
+  categoryName?: string | null; // undefined saat edit: pertahankan nilai sebelumnya
   unit: string;
   minAlertQty: number;
   /** Hanya untuk bahan baru; dicatat sebagai StockMovement 'restock' bercatatan "Stok awal". */
@@ -471,6 +474,8 @@ export interface SaveStockItemInput {
 export async function saveStockItem(input: SaveStockItemInput): Promise<StockItem> {
   const name = input.name.trim();
   const unit = input.unit.trim();
+  const category = normalizeStockCategory(input.categoryName);
+  if (category && category.length > STOCK_CATEGORY_MAX_LENGTH) throw new ActionError('INVALID_STOCK_CATEGORY');
   if (name === '' || unit === '') throw new ActionError('NAMA_KOSONG');
   if (!isValidQty(input.minAlertQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
   const initialQty = input.initialQty ?? 0;
@@ -485,6 +490,7 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       const updated: StockItem = {
         ...existing,
         name,
+        category_name: input.categoryName === undefined ? existing.category_name ?? null : category,
         unit,
         min_alert_qty: roundQty(input.minAlertQty),
         is_active: input.isActive ?? existing.is_active,
@@ -499,6 +505,7 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       id: crypto.randomUUID(),
       store_id: input.storeId,
       name,
+      category_name: category,
       unit,
       current_qty: roundQty(initialQty),
       min_alert_qty: roundQty(input.minAlertQty),

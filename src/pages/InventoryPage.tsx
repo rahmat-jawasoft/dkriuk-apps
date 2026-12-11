@@ -15,6 +15,7 @@ import {
 import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
 import { formatQty, formatRupiah, parseQty, qtyToInput } from '../lib/format';
+import { DEFAULT_STOCK_CATEGORIES, groupStockItems, STOCK_CATEGORY_MAX_LENGTH, UNCATEGORIZED_STOCK } from '../lib/stockCategories';
 import type { Category, MenuItem, StockItem } from '../types/models';
 
 const NO_CATEGORIES: Category[] = [];
@@ -44,6 +45,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   PILIHAN_TIDAK_VALID: 'Nama potongan atau sambal ada yang kosong atau kembar.',
   JUMLAH_TIDAK_VALID: 'Jumlah stok tidak benar. Contoh: 1 atau 2,5',
   STOK_TIDAK_DITEMUKAN: 'Bahan stok tidak ditemukan.',
+  INVALID_STOCK_CATEGORY: `Nama kategori bahan maksimal ${STOCK_CATEGORY_MAX_LENGTH} karakter.`,
   KATEGORI_TIDAK_DITEMUKAN: 'Pilih kategori dulu.',
   MENU_TIDAK_DITEMUKAN: 'Menu tidak ditemukan.',
 };
@@ -415,6 +417,7 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
         <ul className="mt-2 space-y-2">
           {stockLinks.map((link, index) => {
             const stock = stockById.get(link.stockItemId);
+            const available = stockItems.filter(item => item.id === link.stockItemId || (item.is_active && !linkedIds.has(item.id)));
             return (
               <li key={link.key} className="flex items-center gap-2">
                 <select
@@ -427,13 +430,11 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
                   aria-label={`Bahan stok ${index + 1}`}
                   className={`min-w-0 flex-1 px-2 text-base ${FIELD_BASE}`}
                 >
-                  {stockItems
-                    .filter((item) => item.id === link.stockItemId || (item.is_active && !linkedIds.has(item.id)))
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
+                  {groupStockItems(available).map(({ label, items }) => (
+                    <optgroup key={label} label={label}>
+                      {items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
                 <input
                   type="text"
@@ -722,9 +723,11 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
 // Tab Stok Bahan
 // ---------------------------------------------------------------------------
 
-function StockFormSheet({ stock, onClose }: { stock: StockItem | null; onClose: () => void }) {
+function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | null; categoryNames: string[]; onClose: () => void }) {
   const { store } = useSession();
   const { showToast } = useToast();
+  const categoryId = useId();
+  const [categoryName, setCategoryName] = useState(stock?.category_name ?? '');
   const ids = { name: useId(), unit: useId(), min: useId(), initial: useId() };
   const [name, setName] = useState(stock?.name ?? '');
   const [unit, setUnit] = useState(stock?.unit ?? STOCK_UNITS[0]);
@@ -747,7 +750,7 @@ function StockFormSheet({ stock, onClose }: { stock: StockItem | null; onClose: 
     setIsBusy(true);
     setError('');
     try {
-      const saved = await saveStockItem({ storeId: store.id, stockItemId: stock?.id, name, unit, minAlertQty, initialQty, isActive });
+      const saved = await saveStockItem({ storeId: store.id, stockItemId: stock?.id, name, categoryName, unit, minAlertQty, initialQty, isActive });
       showToast(`Bahan "${saved.name}" tersimpan`);
       onClose();
     } catch (cause) {
@@ -771,6 +774,22 @@ function StockFormSheet({ stock, onClose }: { stock: StockItem | null; onClose: 
         placeholder="Contoh: Tepung Bumbu"
         className={`mt-1 ${FIELD}`}
       />
+
+      <label htmlFor={categoryId} className={`mt-4 ${LABEL}`}>Kategori Bahan</label>
+      <input
+        id={categoryId}
+        type="text"
+        list={`${categoryId}-options`}
+        value={categoryName}
+        onChange={event => setCategoryName(event.target.value)}
+        maxLength={STOCK_CATEGORY_MAX_LENGTH}
+        placeholder={UNCATEGORIZED_STOCK}
+        className={`mt-1 ${FIELD}`}
+      />
+      <datalist id={`${categoryId}-options`}>
+        {categoryNames.map(label => <option key={label} value={label} />)}
+      </datalist>
+      <p className={HINT}>Pilih kategori yang ada atau ketik nama baru, misalnya Bumbu. Kategori ini dipakai saat memilih bahan untuk menu.</p>
 
       <label htmlFor={ids.unit} className={`mt-4 ${LABEL}`}>
         Satuan
@@ -954,7 +973,11 @@ type StockSheetState =
 
 function StockTab({ stockItems }: { stockItems: StockItem[] }) {
   const [sheet, setSheet] = useState<StockSheetState>(null);
-  const sorted = [...stockItems].sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name, 'id'));
+  const groups = groupStockItems(stockItems);
+  const existingNames = groups.map(group => group.label).filter(label => label !== UNCATEGORIZED_STOCK);
+  const categoryNames = [...existingNames, ...DEFAULT_STOCK_CATEGORIES.filter(label =>
+    !existingNames.some(existing => existing.toLocaleLowerCase('id') === label.toLocaleLowerCase('id')),
+  )];
 
   return (
     <div className="mt-3">
@@ -967,7 +990,7 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
         Tambah Bahan Stok
       </button>
 
-      {sorted.length === 0 ? (
+      {groups.length === 0 ? (
         <div className={`mt-3 p-6 text-center ${CARD_BASE}`}>
           <Package size={40} className="mx-auto text-stone-400" aria-hidden="true" />
           <p className="mt-3 font-semibold">Belum ada bahan stok</p>
@@ -976,9 +999,11 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
             + Tambah Bahan Stok
           </button>
         </div>
-      ) : (
-        <ul className="mt-3 space-y-3">
-          {sorted.map((stock) => {
+      ) : groups.map(({ label, items }) => (
+        <section key={label} aria-label={label} className="mt-4">
+          <h3 className="text-sm font-bold text-stone-600">{label}</h3>
+          <ul className="mt-2 space-y-3">
+          {items.map((stock) => {
             let badge: { text: string; style: string } | null = null;
             if (!stock.is_active) badge = { text: 'Tidak dipakai', style: 'bg-stone-100 text-stone-700 border-stone-200' };
             else if (stock.current_qty <= 0) badge = { text: 'Habis', style: 'bg-red-50 text-red-700 border-red-200' };
@@ -1023,15 +1048,16 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
                   aria-label={`Ubah bahan ${stock.name}`}
                   className="mt-2 min-h-11 w-full rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100"
                 >
-                  Ubah nama, satuan, atau batas
+                  Ubah Bahan
                 </button>
               </li>
             );
           })}
-        </ul>
-      )}
+          </ul>
+        </section>
+      ))}
 
-      {sheet?.kind === 'form' && <StockFormSheet stock={sheet.stock} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'form' && <StockFormSheet stock={sheet.stock} categoryNames={categoryNames} onClose={() => setSheet(null)} />}
       {(sheet?.kind === 'restock' || sheet?.kind === 'adjustment') && (
         <StockQtySheet stock={sheet.stock} mode={sheet.kind} onClose={() => setSheet(null)} />
       )}

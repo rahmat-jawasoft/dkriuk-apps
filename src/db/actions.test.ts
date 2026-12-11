@@ -629,6 +629,21 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     });
   });
 
+  it('kategori bahan tersimpan di antrean dan tidak mengubah jumlah stok atau mutasi', async () => {
+    const base = { storeId: STORE_ID, name: 'Box Besar', unit: 'pcs', minAlertQty: 3 };
+    const created = await saveStockItem({ ...base, categoryName: '  Kemasan   Kertas ', initialQty: 15 });
+    expect(created.category_name).toBe('Kemasan Kertas');
+    const edit = { ...base, stockItemId: created.id };
+    expect((await saveStockItem(edit)).category_name).toBe('Kemasan Kertas');
+    await saveStockItem({ ...edit, categoryName: 'Kemasan' });
+    expect((await db.stock_items.get(created.id))?.current_qty).toBe(15);
+    expect((await queueRows('stock_items', created.id))[0].payload.category_name).toBe('Kemasan');
+    expect(await db.stock_movements.count()).toBe(1);
+    expect((await saveStockItem({ ...edit, categoryName: ' ' })).category_name).toBeNull();
+    await expect(saveStockItem({ ...edit, categoryName: 'x'.repeat(41) })).rejects.toMatchObject({ code: 'INVALID_STOCK_CATEGORY' });
+    expect((await db.stock_items.get(created.id))?.category_name).toBeNull();
+  });
+
   it('saveStockItem: bahan baru dengan stok awal mencatat movement "Stok awal"', async () => {
     const tepung = await saveStockItem({ storeId: STORE_ID, name: ' Tepung Bumbu ', unit: 'kg', minAlertQty: 2, initialQty: 7.5 });
 
