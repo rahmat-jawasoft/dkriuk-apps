@@ -17,7 +17,7 @@ const KEUNTUNGAN_LOKAL = [
  * - Akun Toko (hanya jika .env Supabase terisi): Daftar/Masuk, data dicadangkan ke cloud.
  * - "Gunakan Mode Lokal Saja": data hanya di perangkat ini; bisa dihubungkan ke cloud nanti dari Pengaturan.
  */
-export function SetupPage() {
+export function SetupPage({ initialMode }: { initialMode: 'signup' | 'signin' }) {
   const { showToast } = useToast();
   const [isBusy, setIsBusy] = useState(false);
   const [isOpeningCloud, setIsOpeningCloud] = useState(false);
@@ -79,7 +79,7 @@ export function SetupPage() {
           </p>
           <fieldset disabled={isBusy}>
             <CloudAuthForm
-              initialMode="signup"
+              initialMode={initialMode}
               onAuthenticated={handleCloudAuthenticated}
               submitLabel={{ signup: 'Daftar & Buat Toko', signin: 'Masuk' }}
             />

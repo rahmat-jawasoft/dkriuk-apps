@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { LockKeyhole } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Layout, type TabKey } from './components/Layout';
 import { PinLockModal } from './components/PinLockModal';
 import { PasswordRecoveryPage } from './components/PasswordRecovery';
@@ -104,6 +104,10 @@ function StoreGuard() {
   // undefined = masih membaca Dexie, null = belum ada toko di perangkat ini.
   // Guard ini hanya membaca Dexie, jadi tetap jalan saat internet mati.
   const store = useLiveQuery(async () => (await db.stores.toCollection().first()) ?? null, []);
+  const hadStore = useRef(false);
+  useEffect(() => {
+    if (store) hadStore.current = true;
+  }, [store]);
 
   if (store === undefined) {
     return (
@@ -113,10 +117,10 @@ function StoreGuard() {
     );
   }
 
-  if (store === null) return <SetupPage />;
+  if (store === null) return <SetupPage initialMode={hadStore.current ? 'signin' : 'signup'} />;
 
   return (
-    <SessionProvider store={store}>
+    <SessionProvider key={store.id} store={store}>
       <MainApp />
     </SessionProvider>
   );

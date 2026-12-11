@@ -16,6 +16,7 @@ import {
   restoreBackup,
   type BackupFile,
 } from '../lib/backup';
+import { logoutCloudStore } from '../lib/deviceLogout';
 import { formatTanggal } from '../lib/format';
 import { compressQrisImage, QRIS_ERROR_MESSAGES, QrisImageError } from '../lib/image';
 import { isCloudConfigured, PASSWORD_RESET_PATH, supabase, type CloudUser } from '../lib/supabase';
@@ -566,6 +567,24 @@ function CloudCard() {
   const { store, isLocalMode, syncStatus, syncError, pendingSyncCount, cloudUser, syncNow } = useSession();
   const { showToast } = useToast();
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+
+  async function handleLogout() {
+    if (!confirmLogout || loggingOut || syncStatus !== 'synced' || !cloudUser || pendingSyncCount !== 0) return;
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await logoutCloudStore({ storeId: store.id, ownerId: cloudUser.id });
+      showToast('Anda sudah keluar dari akun di HP ini.');
+    } catch (cause) {
+      setLogoutError(cause instanceof Error ? cause.message : 'Gagal keluar. Data lokal tetap disimpan.');
+    } finally {
+      setLoggingOut(false);
+      setConfirmLogout(false);
+    }
+  }
 
   /** "Hubungkan ke Akun Cloud": id toko dan semua data lokal dipertahankan, lalu seluruhnya diantrekan untuk dikirim. */
   async function handleConnect(user: CloudUser): Promise<string | null> {
@@ -652,7 +671,7 @@ function CloudCard() {
         </a>
       )}
 
-      {needsLogin ? (
+      {loggingOut ? <p role="status" className={HINT}>Sedang keluar dari akun di HP ini...</p> : needsLogin ? (
         <div className="mt-3 rounded-xl border border-stone-200 p-3">
           <p className="text-sm font-semibold">Masuk lagi dengan email pemilik toko ini</p>
           <CloudAuthForm
@@ -669,6 +688,27 @@ function CloudCard() {
           </button>
         )
       )}
+
+      {!needsLogin && (
+        confirmLogout ? (
+          <div role="alertdialog" aria-label="Konfirmasi keluar akun" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="font-semibold">Keluar dari {store.name} di HP ini?</p>
+            <p className="mt-1 text-sm">Salinan data toko di HP ini akan dihapus. Data yang sudah tersinkron tetap ada di cloud dan bisa dibuka lagi dengan akun yang sama. Keranjang yang belum dibayar tidak disimpan. Perangkat lain tetap masuk.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button type="button" disabled={loggingOut} onClick={() => setConfirmLogout(false)} className={SECONDARY_BUTTON}>Batal</button>
+              <button type="button" disabled={loggingOut || syncStatus !== 'synced' || pendingSyncCount !== 0}
+                onClick={() => void handleLogout()} className={DANGER_BUTTON}>{loggingOut ? 'Keluar...' : 'Ya, keluar'}</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" disabled={syncStatus !== 'synced' || pendingSyncCount !== 0}
+            onClick={() => { setLogoutError(''); setConfirmLogout(true); }} className={`mt-3 w-full ${SECONDARY_BUTTON}`}>
+            Keluar &amp; Ganti Akun
+          </button>
+        )
+      )}
+      {!needsLogin && syncStatus !== 'synced' && <p className={HINT}>Untuk keluar, sambungkan internet dan tunggu sampai semua data tersinkron.</p>}
+      <FormError message={logoutError} />
     </section>
   );
 }
