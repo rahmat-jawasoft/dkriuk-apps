@@ -80,13 +80,13 @@ function describeSync(
     case 'wrong_account':
       return { label: 'Akun salah', detail: 'Akun yang masuk bukan pemilik toko ini. Pemilik perlu masuk lagi lewat Pengaturan.', icon: CloudOff, style: amber };
     case 'syncing':
-      return { label: 'Mengirim...', detail: 'Sedang mengirim data ke cloud.', icon: Cloud, style: grey };
+      return { label: 'Sinkronisasi...', detail: 'Mengirim perubahan HP ini dan mengambil data terbaru dari cloud.', icon: Cloud, style: grey };
     case 'error':
-      return { label: queued, detail: 'Sebagian data belum terkirim.', icon: Cloud, style: amber };
+      return { label: pending ? queued : 'Belum tersinkron', detail: 'Sinkronisasi dengan cloud belum selesai.', icon: Cloud, style: amber };
     case 'pending':
       return { label: queued, detail: 'Data menunggu giliran dikirim. Dikirim otomatis paling lama 30 detik lagi.', icon: Cloud, style: amber };
     case 'synced':
-      return { label: 'Tersinkron', detail: 'Semua data sudah tersimpan di cloud.', icon: Cloud, style: green };
+      return { label: 'Tersinkron', detail: 'Perubahan sudah dikirim dan data dari cloud sudah diperiksa.', icon: Cloud, style: green };
   }
 }
 
@@ -142,7 +142,7 @@ function SyncStatusSheet({ onClose }: { onClose: () => void }) {
             disabled={!canSyncNow}
             className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
           >
-            {syncStatus === 'syncing' ? 'Mengirim...' : 'Sinkronkan Sekarang'}
+            {syncStatus === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
           </button>
         )}
       </div>

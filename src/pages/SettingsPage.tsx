@@ -557,8 +557,8 @@ const SYNC_STATUS_TEXT: Record<SyncStatus, string> = {
   checking: 'Memeriksa akun...',
   needs_login: 'Akun cloud belum masuk di HP ini, jadi data belum terkirim.',
   wrong_account: 'Akun yang masuk bukan pemilik toko ini.',
-  syncing: 'Sedang mengirim data ke cloud...',
-  error: 'Sebagian data belum terkirim.',
+  syncing: 'Sedang mengirim dan mengambil perubahan toko...',
+  error: 'Sinkronisasi dengan cloud belum selesai.',
   pending: 'Ada data menunggu dikirim.',
   synced: 'Semua data sudah tersimpan di cloud.',
 };

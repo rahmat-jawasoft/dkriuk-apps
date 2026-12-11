@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addExpense, completeOrder, linkStoreToOwner, openShift, saveRecord, saveStaff, type SyncTableName } from '../db/actions';
 import { verifyPin } from './crypto';
-import { db } from '../db/dexie';
+import { db, type PullCursor } from '../db/dexie';
 import { createLocalStore } from '../db/seed';
 import type { Store, SyncQueueItem } from '../types/models';
 import {
@@ -10,6 +10,8 @@ import {
   PUSH_TABLE_ORDER,
   pushQueue,
   sortQueueForPush,
+  syncStore,
+  type ChangeRemote,
   type RemoteError,
   type SyncRemote,
 } from './sync';
@@ -491,5 +493,110 @@ describe('openCloudStoreOnEmptyDevice', () => {
 
     await expect(openCloudStoreOnEmptyDevice(remote, USER_ID)).rejects.toMatchObject({ code: 'SERVER_TIDAK_TERJANGKAU' });
     expect(await db.stores.count()).toBe(0);
+  });
+});
+
+// Both clients share only this fake server, not their outgoing queue or cursor.
+class ChangeServer extends FakeRemote implements ChangeRemote {
+  readonly firstTime = '2026-12-01T08:00:00.111111+00:00';
+  time = this.firstTime;
+  requests: SyncTableName[] = [];
+  async readChangesPage(table: SyncTableName, storeId: string, after: PullCursor | null) {
+    this.requests.push(table);
+    return [...(this.tables.get(table)?.values() ?? [])]
+      .filter(row => (table === 'stores' ? row.id : row.store_id) === storeId)
+      .map((row): Row => ({ server_updated_at: this.time, ...row }))
+      .sort((a,b) => String(a.server_updated_at).localeCompare(String(b.server_updated_at)) || String(a.id).localeCompare(String(b.id)))
+      .filter(row => !after || String(row.server_updated_at) > after.timestamp ||
+        (row.server_updated_at === after.timestamp && String(row.id) > after.id)).slice(0, 2);
+  }
+}
+
+async function connectedStore() {
+  const store = await buatTokoLokalBerisi();
+  await linkStoreToOwner(store.id, USER_ID);
+  const remote = new ChangeServer();
+  await syncStore(remote, store.id, USER_ID);
+  return { remote, id: store.id };
+}
+
+describe('refresh toko cloud yang sudah terbuka', () => {
+  it('antrean kosong: unduh perubahan perangkat lain di semua tabel, tanpa mengantrekan ulang atau menduplikasi data', async () => {
+    const { remote, id } = await connectedStore();
+    const order = (await db.orders.toArray())[0];
+    const menu = (await db.menu_items.toArray())[0];
+    const time = '2026-12-01T08:00:00.111112+00:00'; // satu mikrodetik kemudian
+    const newOrders = Array.from({ length: 5 }, (_, i) => ({ ...order, id: `new-${i}`, server_updated_at: time }));
+    await remote.upsert('orders', newOrders);
+    await remote.upsert('menu_items', [{ ...menu, name: 'Nama baru dari web', server_updated_at: time }]);
+    remote.calls = [];
+    remote.requests = [];
+    expect(await db.sync_queue.count()).toBe(0);
+    await syncStore(remote, id, USER_ID);
+    expect(new Set(remote.requests)).toEqual(new Set(PUSH_TABLE_ORDER));
+    expect((await db.menu_items.get(menu.id))?.name).toBe('Nama baru dari web');
+    expect(await db.orders.count()).toBe(6);
+    expect(await db.pull_cursors.get([id, 'orders'])).toMatchObject({ timestamp: time, id: 'new-4' });
+    await syncStore(remote, id, USER_ID);
+    expect(await db.orders.count()).toBe(6);
+    expect(await db.sync_queue.count()).toBe(0);
+    expect(remote.calls).toEqual([]);
+  });
+
+  it('perubahan lokal saat unduhan berlangsung tidak ditimpa', async () => {
+    const { remote, id } = await connectedStore();
+    const category = (await db.categories.toArray())[0];
+    const read = remote.readChangesPage.bind(remote);
+    let edited = false;
+    vi.spyOn(remote, 'readChangesPage').mockImplementation(async (...args) => {
+      const page = await read(...args);
+      if (args[0] === 'categories' && !edited) {
+        edited = true;
+        await saveRecord('categories', { ...category, name: 'Edit lokal' });
+        return [{ ...category, name: 'Edit cloud', server_updated_at: '2026-12-02T01:00:00Z' }];
+      }
+      return page;
+    });
+    await syncStore(remote, id, USER_ID);
+    expect((await db.categories.get(category.id))?.name).toBe('Edit lokal');
+    expect(await db.sync_queue.count()).toBe(1);
+  });
+
+  it('gagal unduh tidak membuang data; retry melanjutkan dari halaman yang sudah tersimpan', async () => {
+    const { remote, id } = await connectedStore();
+    const old = (await db.expenses.toArray())[0];
+    const time = '2026-12-03T00:00:00Z';
+    await remote.upsert('expenses', [1,2,3].map(i => ({ ...old, id: `e-${i}`, server_updated_at: time })));
+    const read = remote.readChangesPage.bind(remote);
+    const spy = vi.spyOn(remote, 'readChangesPage').mockImplementation(async (...args) => {
+      if (args[0] === 'expenses' && args[2]?.id === 'e-2') throw Error('putus');
+      return read(...args);
+    });
+    await expect(syncStore(remote, id, USER_ID)).rejects.toThrow('putus');
+    expect(await db.expenses.count()).toBe(3);
+    spy.mockRestore();
+    await syncStore(remote, id, USER_ID);
+    expect(await db.expenses.count()).toBe(4);
+    expect(await db.sync_queue.count()).toBe(0);
+  });
+
+  it('tidak menjalankan sync untuk akun lain atau Mode Lokal', async () => {
+    const { remote, id } = await connectedStore();
+    remote.requests = [];
+    await expect(syncStore(remote, id, OTHER_USER_ID)).rejects.toMatchObject({ code: 'BUKAN_PEMILIK_TOKO' });
+    await db.stores.update(id, { owner_user_id: 'local' });
+    await expect(syncStore(remote, id, 'local')).rejects.toMatchObject({ code: 'BUKAN_PEMILIK_TOKO' });
+    expect(remote.requests).toEqual([]);
+  });
+
+  it('menolak baris toko lain dan tidak memajukan cursor tabel tersebut', async () => {
+    const { remote, id } = await connectedStore();
+    const before = await db.pull_cursors.get([id, 'categories']);
+    const read = remote.readChangesPage.bind(remote);
+    vi.spyOn(remote, 'readChangesPage').mockImplementation((...args) => args[0] === 'categories'
+      ? Promise.resolve([{ id: 'foreign', store_id: 'other', server_updated_at: '2026-12-03T00:00:00Z' }]) : read(...args));
+    await expect(syncStore(remote, id, USER_ID)).rejects.toMatchObject({ code: 'INVALID_CLOUD_DATA' });
+    expect(await db.categories.get('foreign')).toBeUndefined();
+    expect(await db.pull_cursors.get([id, 'categories'])).toEqual(before);
   });
 });

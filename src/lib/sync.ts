@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { linkStoreToOwner, type SyncTableName } from '../db/actions';
-import { db } from '../db/dexie';
+import { db, type PullCursor } from '../db/dexie';
 import { createCloudStore } from '../db/seed';
 import type { Store, SyncQueueItem } from '../types/models';
 
@@ -46,7 +46,11 @@ export interface SyncRemote {
   readStorePage(table: SyncTableName, storeId: string, afterId: string | null): Promise<Record<string, unknown>[]>;
 }
 
-export function createSupabaseRemote(client: SupabaseClient): SyncRemote {
+export interface ChangeRemote extends SyncRemote {
+  readChangesPage(table: SyncTableName, storeId: string, after: PullCursor | null): Promise<Record<string, unknown>[]>;
+}
+
+export function createSupabaseRemote(client: SupabaseClient): ChangeRemote {
   return {
     async upsert(table, rows) {
       try {
@@ -60,6 +64,20 @@ export function createSupabaseRemote(client: SupabaseClient): SyncRemote {
       let query = client.from(table).select('*').eq(table === 'stores' ? 'id' : 'store_id', storeId)
         .order('id', { ascending: true }).limit(500);
       if (afterId !== null) query = query.gt('id', afterId);
+      const { data, error } = await query;
+      if (error || !data) throw new CloudSetupError('SERVER_TIDAK_TERJANGKAU');
+      return data;
+    },
+    async readChangesPage(table, storeId, after) {
+      let query = client.from(table).select('*').eq(table === 'stores' ? 'id' : 'store_id', storeId)
+        .order('server_updated_at').order('id').limit(500);
+      if (after) {
+        // Timestamp dan id berasal dari PostgreSQL; batasi format sebelum menyusun filter PostgREST.
+        if (!/^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(after.timestamp) || !/^[\da-f-]{36}$/i.test(after.id)) {
+          throw new CloudSetupError('INVALID_CLOUD_DATA');
+        }
+        query = query.or(`server_updated_at.gt.${after.timestamp},and(server_updated_at.eq.${after.timestamp},id.gt.${after.id})`);
+      }
       const { data, error } = await query;
       if (error || !data) throw new CloudSetupError('SERVER_TIDAK_TERJANGKAU');
       return data;
@@ -93,9 +111,12 @@ export interface PushResult {
   abortedBy: string | null;
 }
 
-async function runPush(remote: SyncRemote, batchSize: number): Promise<PushResult> {
+async function runPush(remote: SyncRemote, batchSize: number, scope?: { storeId: string; ownerId: string }): Promise<PushResult> {
   const result: PushResult = { pushed: 0, failed: 0, abortedBy: null };
   const queue = sortQueueForPush(await db.sync_queue.toArray());
+  if (scope && queue.some(item => item.table_name === 'stores'
+    ? item.payload.id !== scope.storeId || item.payload.owner_user_id !== scope.ownerId
+    : item.payload.store_id !== scope.storeId)) throw new CloudSetupError('BUKAN_PEMILIK_TOKO');
 
   /** Mengirim satu kelompok. Mengembalikan false jika push harus dihentikan. */
   async function send(table: SyncTableName, batch: SyncQueueItem[]): Promise<boolean> {
@@ -252,4 +273,78 @@ export async function connectLocalStoreToCloud(remote: SyncRemote, storeId: stri
   const remoteStoreIds = await fetchOwnStoreIds(remote);
   if (remoteStoreIds.some((id) => id !== storeId)) throw new CloudSetupError('AKUN_SUDAH_PUNYA_TOKO');
   return linkStoreToOwner(storeId, ownerUserId);
+}
+
+interface StoreScope { storeId: string; ownerId: string }
+
+async function assertStoreOwner({ storeId, ownerId }: StoreScope) {
+  if (!ownerId || ownerId === 'local' || (await db.stores.get(storeId))?.owner_user_id !== ownerId) {
+    throw new CloudSetupError('BUKAN_PEMILIK_TOKO');
+  }
+}
+
+// Date.parse hanya sampai milidetik; id menjadi pembeda terakhir untuk baris dari satu transaksi server.
+function compareCursors(a: PullCursor, b: PullCursor): number {
+  const tail = (value: string) => (value.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3, 6);
+  return Date.parse(a.timestamp) - Date.parse(b.timestamp) || Number(tail(a.timestamp)) - Number(tail(b.timestamp)) ||
+    (a.id < b.id ? -1 : Number(a.id > b.id));
+}
+
+async function pullStoreChanges(remote: ChangeRemote, scope: StoreScope) {
+  const { storeId, ownerId } = scope;
+  for (const table of PUSH_TABLE_ORDER) {
+    let after: PullCursor | null = await db.pull_cursors.get([storeId, table]) ?? null;
+    for (;;) {
+      const page = await remote.readChangesPage(table, storeId, after);
+      if (!page.length) {
+        if (table === 'stores' && !after) throw new CloudSetupError('INVALID_CLOUD_DATA');
+        break;
+      }
+      let last = after;
+      const rows = page.map(raw => {
+        const row = toLocalRow(raw, table, storeId, ownerId);
+        const timestamp = raw.server_updated_at;
+        if (typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp))) throw new CloudSetupError('INVALID_CLOUD_DATA');
+        const next = { timestamp, id: row.id };
+        if (last && compareCursors(next, last) <= 0) throw new CloudSetupError('INVALID_CLOUD_DATA');
+        last = next;
+        return row;
+      });
+      const cursor = { timestamp: page[page.length - 1].server_updated_at as string, id: rows[rows.length - 1].id };
+      const target = db.table<CloudRow, string>(table);
+      await db.transaction('rw', [db.stores, target, db.sync_queue, db.pull_cursors], async () => {
+        await assertStoreOwner(scope); // logout / ganti akun selama permintaan jaringan
+        const saved = await db.pull_cursors.get([storeId, table]);
+        if (saved && (!after || compareCursors(saved, after) !== 0)) throw new Error('Sinkronisasi lain sudah memperbarui data.');
+        const pending = await db.sync_queue.where('table_name').equals(table).toArray();
+        const dirtyIds = new Set(pending.map(item => item.record_id));
+        const clean = rows.filter(row => !dirtyIds.has(row.id));
+        // Jangan panggil saveRecord: hasil unduhan tidak boleh masuk kembali ke antrean kirim.
+        if (clean.length) await target.bulkPut(clean);
+        await db.pull_cursors.put({ ...cursor, store_id: storeId, table_name: table });
+      });
+      after = cursor;
+    }
+  }
+}
+
+const syncInFlight = new Map<string, Promise<PushResult>>();
+
+/** Kirim dulu, lalu ambil perubahan server meskipun perangkat ini tidak mencatat penjualan. */
+export function syncStore(remote: ChangeRemote, storeId: string, ownerId: string): Promise<PushResult> {
+  const key = `dkriuk-sync:${ownerId}:${storeId}`;
+  const existing = syncInFlight.get(key);
+  if (existing) return existing;
+  const run = async () => {
+    const scope = { storeId, ownerId };
+    await assertStoreOwner(scope);
+    const result = await runPush(remote, PUSH_BATCH_SIZE, scope);
+    if (!result.abortedBy) await pullStoreChanges(remote, scope);
+    return result;
+  };
+  // Chrome dan PWA pada origin yang sama dapat berbagi IndexedDB. Urutkan pengiriman dan unduhan antar-tab.
+  const locks = globalThis.navigator?.locks;
+  const promise = (locks ? locks.request(key, run) : run()).finally(() => syncInFlight.delete(key));
+  syncInFlight.set(key, promise);
+  return promise;
 }

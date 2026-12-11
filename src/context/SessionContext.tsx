@@ -11,7 +11,7 @@ import {
 import { db } from '../db/dexie';
 import { LOCAL_OWNER_USER_ID } from '../db/seed';
 import { getCloudUser, isCloudConfigured, onCloudUserChange, supabase, type CloudUser } from '../lib/supabase';
-import { createSupabaseRemote, pushQueue } from '../lib/sync';
+import { createSupabaseRemote, syncStore } from '../lib/sync';
 import type { StaffPin, Store } from '../types/models';
 
 /** Push otomatis ke cloud tiap 30 detik selama online. */
@@ -149,30 +149,33 @@ export function SessionProvider({ store, children }: { store: Store; children: R
 
   const syncNow = useCallback(async () => {
     if (!supabase || !canPush || !navigator.onLine) return;
-    if ((await db.sync_queue.count()) === 0) {
-      setSyncError(null);
-      return;
-    }
     setIsSyncing(true);
     try {
-      const result = await pushQueue(createSupabaseRemote(supabase));
+      const result = await syncStore(createSupabaseRemote(supabase), store.id, store.owner_user_id);
       if (result.abortedBy) setSyncError('Server belum bisa dihubungi. Akan dicoba lagi otomatis.');
       else if (result.failed > 0) setSyncError(`${result.failed} data ditolak server. Akan dicoba lagi otomatis.`);
       else setSyncError(null);
     } catch (error) {
-      console.error('Gagal mengirim data ke cloud', error);
-      setSyncError('Gagal mengirim data. Akan dicoba lagi otomatis.');
+      console.error('Sinkronisasi toko belum selesai', error);
+      setSyncError('Gagal memperbarui data dari cloud. Periksa koneksi atau coba lagi.');
     } finally {
       setIsSyncing(false);
     }
-  }, [canPush]);
+  }, [canPush, store.id, store.owner_user_id]);
 
-  // Push saat mulai online (termasuk event browser `online`) dan tiap 30 detik selama online.
+  // Jalankan saat refresh, kembali online, kembali ke layar aplikasi, dan tiap 30 detik.
   useEffect(() => {
     if (!canPush || !isOnline) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') void syncNow(); };
     void syncNow();
-    const timer = window.setInterval(() => void syncNow(), SYNC_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(onVisible, SYNC_INTERVAL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [canPush, isOnline, syncNow]);
 
   // Data baru dikirim beberapa detik setelah dicatat, supaya tidak menunggu sampai 30 detik.
@@ -192,7 +195,8 @@ export function SessionProvider({ store, children }: { store: Store; children: R
   else if (cloudUser === null) syncStatus = 'needs_login';
   else if (cloudUser.id !== store.owner_user_id) syncStatus = 'wrong_account';
   else if (isSyncing) syncStatus = 'syncing';
-  else if (pendingSyncCount > 0) syncStatus = syncError ? 'error' : 'pending';
+  else if (syncError) syncStatus = 'error';
+  else if (pendingSyncCount > 0) syncStatus = 'pending';
   else syncStatus = 'synced';
 
   const activeStaff = useMemo(

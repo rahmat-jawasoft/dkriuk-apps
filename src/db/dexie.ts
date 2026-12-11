@@ -12,6 +12,11 @@ import type {
   SyncQueueItem,
 } from '../types/models';
 
+export interface PullCursor {
+  timestamp: string; // Keep server precision, including microseconds.
+  id: string;
+}
+
 export class AppDatabase extends Dexie {
   declare stores: Table<Store, string>;
   declare staff_pins: Table<StaffPin, string>;
@@ -23,6 +28,7 @@ export class AppDatabase extends Dexie {
   declare orders: Table<Order, string>;
   declare expenses: Table<Expense, string>;
   declare sync_queue: Table<SyncQueueItem, number>;
+  declare pull_cursors: Table<PullCursor & { store_id: string; table_name: string }, [string, string]>;
 
   constructor() {
     super('dkriuk_kasir');
@@ -40,6 +46,7 @@ export class AppDatabase extends Dexie {
       expenses: 'id, store_id, shift_id, category, created_at, updated_at',
       sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
     });
+    this.version(2).stores({ pull_cursors: '[store_id+table_name], store_id' });
   }
 }
 
