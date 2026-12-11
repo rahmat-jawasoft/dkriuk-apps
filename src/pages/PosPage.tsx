@@ -70,6 +70,7 @@ function mergeDuplicateLines(lines: CartLine[]): CartLine[] {
 
 interface MenuCardProps {
   menu: MenuItem;
+  categoryLabel?: string;
   price: number;
   /** Porsi yang masih bisa ditambahkan (sudah dikurangi isi keranjang); null = tidak melacak stok. */
   portions: number | null;
@@ -79,7 +80,7 @@ interface MenuCardProps {
   onTap: () => void;
 }
 
-function MenuCard({ menu, price, portions, isSoldOut, isLowStock, qtyInCart, onTap }: MenuCardProps) {
+function MenuCard({ menu, categoryLabel, price, portions, isSoldOut, isLowStock, qtyInCart, onTap }: MenuCardProps) {
   let badge: { text: string; style: string } | null = null;
   if (isSoldOut) badge = { text: 'Habis', style: 'bg-red-50 text-red-700 border-red-200' };
   else if (portions !== null) {
@@ -112,6 +113,11 @@ function MenuCard({ menu, price, portions, isSoldOut, isLowStock, qtyInCart, onT
           </span>
         )}
       </span>
+      {categoryLabel && (
+        <span className="mt-1 max-w-full self-start rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold wrap-anywhere text-orange-800">
+          <span className="sr-only">Kategori: </span>{categoryLabel}
+        </span>
+      )}
       <span className="mt-1 line-clamp-2 font-semibold">{menu.name}</span>
       <span className="mt-auto pt-2 text-base font-bold tabular-nums text-orange-600">{formatRupiah(price)}</span>
     </button>
@@ -276,12 +282,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   // undefined = masih membaca Dexie, null = kasir belum dibuka.
   const openShift = useLiveQuery(async () => (await getOpenShift(store.id)) ?? null, [store.id]);
   const categories = useLiveQuery(
-    () =>
-      db.categories
-        .where('store_id')
-        .equals(store.id)
-        .filter((category) => category.is_active)
-        .sortBy('sort_order'),
+    () => db.categories.where('store_id').equals(store.id).sortBy('sort_order'),
     [store.id],
     NO_CATEGORIES,
   );
@@ -292,6 +293,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     NO_STOCK,
   );
 
+  const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   const menuById = useMemo(() => new Map(menus.map((menu) => [menu.id, menu])), [menus]);
   const stockById = useMemo(() => new Map(stockItems.map((stock) => [stock.id, stock])), [stockItems]);
 
@@ -482,7 +484,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
       </div>
 
       <div role="tablist" aria-label="Kategori menu" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
-        {[{ id: ALL_CATEGORIES, name: 'Semua' }, ...categories].map((category) => {
+        {[{ id: ALL_CATEGORIES, name: 'Semua' }, ...categories.filter((category) => category.is_active)].map((category) => {
           const isSelected = category.id === categoryId;
           return (
             <button
@@ -523,6 +525,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
             <MenuCard
               key={menu.id}
               menu={menu}
+              categoryLabel={categoryId === ALL_CATEGORIES ? categoryNames.get(menu.category_id) || 'Tanpa Kategori' : undefined}
               price={getUnitPrice(menu, channel)}
               portions={remainingPortions(menu)}
               isSoldOut={isMenuSoldOut(menu, stockById)}
