@@ -21,7 +21,7 @@ import type { Category, MenuItem, StockItem } from '../types/models';
 const NO_CATEGORIES: Category[] = [];
 const NO_MENUS: MenuItem[] = [];
 const NO_STOCK: StockItem[] = [];
-const STOCK_UNITS = ['potong', 'ekor', 'kg', 'pcs'];
+const STOCK_UNITS = ['potong', 'ekor', 'kg', 'gram', 'pcs'];
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
