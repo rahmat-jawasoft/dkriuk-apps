@@ -26,6 +26,26 @@ describe('grafik laporan', () => {
     expect(html).toContain('Belum ada penjualan pada rentang ini.');
   });
 
+  it('menampilkan pesan kosong bila semua batang harian bernilai nol', () => {
+    const html = renderToStaticMarkup(
+      <RevenueBarChart title="Omzet per Hari" buckets={[{ key: '20 Des', label: '20 Des', total: 0, count: 0 }]} />,
+    );
+
+    expect(html).toContain('Belum ada penjualan pada rentang ini.');
+  });
+
+  it('menyediakan ringkasan batang untuk pembaca layar', () => {
+    const html = renderToStaticMarkup(
+      <RevenueBarChart
+        title="Omzet per Hari"
+        buckets={[{ key: '20 Des', label: '20 Des', total: 30000, count: 2 }]}
+      />,
+    );
+
+    expect(html).toContain('sr-only');
+    expect(html).toContain('Rp 30.000');
+  });
+
   it('menampilkan menu terlaris dengan porsi dan lebar batang', () => {
     const html = renderToStaticMarkup(
       <TopItemsChart
@@ -40,6 +60,12 @@ describe('grafik laporan', () => {
     expect(html).toContain('Ayam Goreng');
     expect(html).toContain('5 porsi');
     expect(html).toContain('width:100%');
+  });
+
+  it('memformat jumlah porsi pecahan sesuai Indonesia', () => {
+    const html = renderToStaticMarkup(<TopItemsChart items={[{ name: 'Ayam Goreng', qty: 2.5, total: 25000 }]} />);
+
+    expect(html).toContain('2,5 porsi');
   });
 
   it('menampilkan pesan kosong bila belum ada menu terjual', () => {

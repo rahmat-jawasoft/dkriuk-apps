@@ -342,12 +342,15 @@ describe('grafik laporan', () => {
   });
 
   it('groupRevenueByHour mengisi jam kosong di antara transaksi dan mengabaikan void', () => {
-    const buckets = groupRevenueByHour([
-      order(20, 7, 10000),
-      order(20, 7, 88888, 'voided'),
-      order(20, 9, 20000),
-      order(20, 11, 5000),
-    ]);
+    const buckets = groupRevenueByHour(
+      [
+        order(20, 7, 10000),
+        order(20, 7, 88888, 'voided'),
+        order(20, 9, 20000),
+        order(20, 11, 5000),
+      ],
+      { start: new Date(2026, 11, 20), end: endOfLocalDay(new Date(2026, 11, 20)) },
+    );
 
     expect(buckets.map(({ key, total }) => [key, total])).toEqual([
       ['07', 10000],
@@ -360,8 +363,33 @@ describe('grafik laporan', () => {
   });
 
   it('groupRevenueByHour mengembalikan kosong bila tidak ada penjualan', () => {
-    expect(groupRevenueByHour([])).toEqual([]);
-    expect(groupRevenueByHour([order(20, 7, 10000, 'voided')])).toEqual([]);
+    const range = { start: new Date(2026, 11, 20), end: endOfLocalDay(new Date(2026, 11, 20)) };
+    expect(groupRevenueByHour([], range)).toEqual([]);
+    expect(groupRevenueByHour([order(20, 7, 10000, 'voided')], range)).toEqual([]);
+  });
+
+  it('groupRevenueByHour hanya memakai order pada hari yang diminta', () => {
+    const buckets = groupRevenueByHour(
+      [order(19, 7, 10000), order(20, 7, 5000), order(20, 8, 2000)],
+      { start: new Date(2026, 11, 20), end: endOfLocalDay(new Date(2026, 11, 20)) },
+    );
+
+    expect(buckets.map(({ key, total }) => [key, total])).toEqual([
+      ['07', 5000],
+      ['08', 2000],
+    ]);
+  });
+
+  it('groupRevenueByDay menaruh order 00.15 lokal pada hari lokal, bukan tanggal UTC', () => {
+    const diniHari = new Date(2026, 11, 19, 0, 15);
+    expect(diniHari.toISOString()).toContain('2026-12-18'); // di UTC memang masih hari sebelumnya
+
+    const buckets = groupRevenueByDay(
+      [{ status: 'completed', created_at: diniHari.toISOString(), total_revenue: 7000 }],
+      { start: new Date(2026, 11, 19), end: endOfLocalDay(new Date(2026, 11, 19)) },
+    );
+
+    expect(buckets).toEqual([{ key: '2026-12-19', label: expect.any(String), total: 7000, count: 1 }]);
   });
 
   it('summarizeTopItems menjumlahkan porsi per menu, mengabaikan void, dan membatasi jumlah', () => {

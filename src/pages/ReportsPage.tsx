@@ -309,7 +309,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
   // Satu hari menampilkan omzet per jam; rentang lebih panjang per hari lokal.
   const isSingleDay = range !== null && toDateInput(range.start) === toDateInput(range.end);
   const revenueBuckets = useMemo(
-    () => (range === null ? [] : isSingleDay ? groupRevenueByHour(orders) : groupRevenueByDay(orders, range)),
+    () => (range === null ? [] : isSingleDay ? groupRevenueByHour(orders, range) : groupRevenueByDay(orders, range)),
     [orders, range, isSingleDay],
   );
   const topItems = useMemo(() => summarizeTopItems(orders, 5), [orders]);

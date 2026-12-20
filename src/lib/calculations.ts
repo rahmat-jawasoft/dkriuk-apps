@@ -335,11 +335,18 @@ export function groupRevenueByDay(
   return [...buckets.values()];
 }
 
-/** Omzet per jam LOKAL dari jam pertama sampai jam terakhir ada transaksi. Hanya order selesai. */
+/**
+ * Omzet per jam LOKAL dari jam pertama sampai jam terakhir ada transaksi. Hanya order selesai
+ * pada hari lokal `range.start` (rentang satu hari).
+ */
 export function groupRevenueByHour(
   orders: readonly Pick<Order, 'created_at' | 'status' | 'total_revenue'>[],
+  range: { start: Date; end: Date },
 ): RevenueBucket[] {
-  const completed = orders.filter((order) => order.status === 'completed');
+  const dayKey = toDateInput(range.start);
+  const completed = orders.filter(
+    (order) => order.status === 'completed' && toDateInput(new Date(order.created_at)) === dayKey,
+  );
   if (completed.length === 0) return [];
 
   const hours = completed.map((order) => new Date(order.created_at).getHours());

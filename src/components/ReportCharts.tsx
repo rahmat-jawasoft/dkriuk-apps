@@ -1,5 +1,5 @@
 import type { RevenueBucket, TopMenuItem } from '../lib/calculations';
-import { formatRupiah } from '../lib/format';
+import { formatQty, formatRupiah } from '../lib/format';
 
 const CHART_CARD = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
 const EMPTY_TEXT = 'mt-3 rounded-xl bg-stone-50 p-4 text-center text-sm text-stone-600';
@@ -17,7 +17,7 @@ export function RevenueBarChart({ title, buckets }: { title: string; buckets: re
   return (
     <section className={CHART_CARD} aria-label={title}>
       <h3 className="font-bold">{title}</h3>
-      {buckets.length === 0 ? (
+      {totalCount === 0 ? (
         <p className={EMPTY_TEXT}>Belum ada penjualan pada rentang ini.</p>
       ) : (
         <>
@@ -56,6 +56,17 @@ export function RevenueBarChart({ title, buckets }: { title: string; buckets: re
               })}
             </svg>
           </div>
+          {/* role="img" merangkum SVG jadi satu gambar; daftar ini membacakan nilai tiap batang. */}
+          <dl className="sr-only">
+            {buckets.map((bucket) => (
+              <div key={bucket.key}>
+                <dt>{bucket.label}</dt>
+                <dd>
+                  {formatRupiah(bucket.total)}, {bucket.count} pesanan
+                </dd>
+              </div>
+            ))}
+          </dl>
           <p className="mt-2 text-xs text-stone-600">
             Tertinggi {formatRupiah(max)} • {totalCount} pesanan
           </p>
@@ -81,7 +92,7 @@ export function TopItemsChart({ items }: { items: readonly TopMenuItem[] }) {
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate font-medium">{item.name}</span>
                 <span className="shrink-0 tabular-nums text-stone-600">
-                  {item.qty} porsi • {formatRupiah(item.total)}
+                  {formatQty(item.qty)} porsi • {formatRupiah(item.total)}
                 </span>
               </div>
               <div className="mt-1 h-3 rounded-full bg-stone-100">
@@ -92,7 +103,7 @@ export function TopItemsChart({ items }: { items: readonly TopMenuItem[] }) {
                   aria-valuenow={item.qty}
                   aria-valuemin={0}
                   aria-valuemax={max}
-                  aria-label={`${item.name}: ${item.qty} porsi`}
+                  aria-label={`${item.name}: ${formatQty(item.qty)} porsi`}
                 />
               </div>
             </li>
