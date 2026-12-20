@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CheckoutModal } from './CheckoutModal';
+import { CheckoutModal, packagingSelection } from './CheckoutModal';
 
 const props = {
   total: 45000,
@@ -24,6 +24,31 @@ describe('pilihan kemasan di sheet pembayaran', () => {
     expect(html).toContain('Kemasan');
     expect(html).toContain('Box Nasi ×3');
     expect(html).toContain('Ubah');
+  });
+
+  it('jumlah awal kemasan dibatasi stok yang tersedia', () => {
+    const html = renderToStaticMarkup(
+      <CheckoutModal
+        {...props}
+        packagingOptions={[{ stockItemId: 'box', name: 'Box Nasi', unit: 'pcs', availableQty: 2 }]}
+        defaultPackaging={[{ stockItemId: 'box', qty: 5 }]}
+      />,
+    );
+
+    expect(html).toContain('Box Nasi ×2');
+  });
+
+  it('packagingSelection hanya mengirim kemasan yang dipilih dan tidak melebihi stok', () => {
+    const options = [
+      { stockItemId: 'box', name: 'Box Nasi', unit: 'pcs', availableQty: 2 },
+      { stockItemId: 'karton', name: 'Box Besar', unit: 'pcs', availableQty: 5 },
+    ];
+
+    expect(packagingSelection(options, { box: 5, karton: 0 })).toEqual([{ stockItemId: 'box', qty: 2 }]);
+    expect(packagingSelection(options, { box: 1, karton: 3 })).toEqual([
+      { stockItemId: 'box', qty: 1 },
+      { stockItemId: 'karton', qty: 3 },
+    ]);
   });
 
   it('menyembunyikan bagian kemasan bila belum ada stok kemasan', () => {

@@ -1288,6 +1288,24 @@ describe('pilihan kemasan saat checkout', () => {
     expect(await db.sync_queue.where('record_id').equals('karton-lain').count()).toBe(0);
   });
 
+  it('entri kemasan yang sama digabung menjadi satu pemotongan', async () => {
+    const order = await pesan([
+      { stockItemId: 'karton', qty: 1 },
+      { stockItemId: 'karton', qty: 2 },
+    ]);
+
+    expect(await sisa('karton')).toBe(2);
+    expect(order.packaging_used).toEqual([{ stock_item_id: 'karton', qty: 3 }]);
+  });
+
+  it('kemasan yang dinonaktifkan ditolak', async () => {
+    const karton = (await db.stock_items.get('karton'))!;
+    await db.stock_items.put({ ...karton, is_active: false });
+
+    await expect(pesan([{ stockItemId: 'karton', qty: 1 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });
+    expect(await db.orders.count()).toBe(0);
+  });
+
   it('jumlah kemasan negatif atau pecahan ditolak', async () => {
     await expect(pesan([{ stockItemId: 'karton', qty: -1 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });
     await expect(pesan([{ stockItemId: 'karton', qty: 1.5 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });

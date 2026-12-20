@@ -17,6 +17,18 @@ export interface PackagingSelection {
   qty: number;
 }
 
+/** Kemasan yang dikirim saat konfirmasi: hanya yang dipilih, dibatasi stok masing-masing. */
+export function packagingSelection(
+  options: readonly PackagingOption[],
+  qty: Readonly<Record<string, number>>,
+): PackagingSelection[] {
+  return options.flatMap((option) => {
+    const chosen = qty[option.stockItemId] ?? 0;
+    const used = Math.min(chosen, Math.max(0, Math.floor(option.availableQty)));
+    return used > 0 ? [{ stockItemId: option.stockItemId, qty: used }] : [];
+  });
+}
+
 interface CheckoutModalProps {
   total: number;
   itemCount: number;
@@ -57,15 +69,18 @@ export function CheckoutModal({
   const [isBusy, setIsBusy] = useState(false);
   const [isPackagingOpen, setIsPackagingOpen] = useState(false);
   const [packagingQty, setPackagingQty] = useState<Record<string, number>>(() =>
-    Object.fromEntries(defaultPackaging.map(({ stockItemId, qty }) => [stockItemId, qty])),
+    Object.fromEntries(packagingOptions.map((option) => [
+      option.stockItemId,
+      Math.min(
+        Math.max(0, Math.floor(defaultPackaging.find((item) => item.stockItemId === option.stockItemId)?.qty ?? 0)),
+        Math.max(0, Math.floor(option.availableQty)),
+      ),
+    ])),
   );
 
   const cashShortfall = total - cashReceived;
   const canConfirm = method !== 'cash' || cashShortfall <= 0;
-  const selectedPackaging = packagingOptions.flatMap((option) => {
-    const qty = packagingQty[option.stockItemId] ?? 0;
-    return qty > 0 ? [{ stockItemId: option.stockItemId, qty }] : [];
-  });
+  const selectedPackaging = packagingSelection(packagingOptions, packagingQty);
   const packagingSummary = packagingOptions
     .filter((option) => (packagingQty[option.stockItemId] ?? 0) > 0)
     .map((option) => `${option.name} ×${packagingQty[option.stockItemId]}`)

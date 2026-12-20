@@ -131,7 +131,8 @@ export function buildPackagingPlan(
 ): MenuStockLink[] {
   return [...sumPackagingUsage(lines, stockItemsById)]
     .sort(([a], [b]) => a.localeCompare(b, 'id'))
-    .map(([stock_item_id, qty]) => ({ stock_item_id, qty }));
+    // Kemasan dihitung per buah; bulatkan ke atas supaya rencana tidak memuat qty desimal.
+    .map(([stock_item_id, qty]) => ({ stock_item_id, qty: Math.ceil(qty) }));
 }
 
 /** Salinan daftar stok dengan current_qty dikurangi pemakaian (mis. isi keranjang yang belum dibayar). */

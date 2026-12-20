@@ -156,6 +156,13 @@ describe('pemakaian kemasan', () => {
     ]);
     expect(buildPackagingPlan([{ qty: 1, stock_links: [{ stock_item_id: 'ayam', qty: 1 }] }], stock)).toEqual([]);
   });
+
+  it('rencana kemasan pecahan dibulatkan ke atas agar tidak menolak konfirmasi', () => {
+    const kemasan = new Map([['box', { is_active: true, is_packaging: true }]]);
+    expect(buildPackagingPlan([{ qty: 3, stock_links: [{ stock_item_id: 'box', qty: 0.5 }] }], kemasan)).toEqual([
+      { stock_item_id: 'box', qty: 2 },
+    ]);
+  });
 });
 
 describe('sumStockUsage & applyStockUsage', () => {
