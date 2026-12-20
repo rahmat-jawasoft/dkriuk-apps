@@ -1,1 +1,34 @@
 @import "tailwindcss";
+
+@theme {
+  /* Warna khas Dkriuk: latar hangat dan aksen oranye yang lolos kontras AA untuk teks. */
+  --color-cream: #fffbf7;
+  --color-brand: #c2410c;
+}
+
+@layer base {
+  /* Di layar lebar, kolom aplikasi berbingkai di atas latar netral. */
+  body {
+    background-color: var(--color-stone-100);
+  }
+
+  :where(button, a, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  /* Radio/checkbox tersembunyi tidak terlihat saat fokus; induknya yang diberi cincin. */
+  :where(input, textarea):focus-visible {
+    outline-color: var(--color-brand);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

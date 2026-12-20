@@ -35,7 +35,7 @@ export function CurrencyInput({
 
   return (
     <div
-      className={`flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-600 focus-within:ring-2 focus-within:ring-orange-200 ${
+      className={`flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200 ${
         disabled ? 'opacity-50' : ''
       }`}
     >

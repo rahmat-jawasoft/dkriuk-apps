@@ -5,9 +5,12 @@ import {
 } from '../lib/supabase';
 import { PasswordInput } from './PasswordInput';
 
-const field = 'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base';
-const primary = 'mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white disabled:opacity-50';
-const secondary = 'mt-2 min-h-11 w-full rounded-xl bg-stone-100 px-3 font-semibold text-stone-800';
+const field =
+  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
+const primary =
+  'mt-4 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
+const secondary =
+  'mt-2 min-h-11 w-full rounded-xl bg-stone-100 px-3 font-semibold text-stone-800 transition hover:bg-stone-200';
 
 export function RequestResetForm({ initialEmail = '', onBack }: { initialEmail?: string; onBack: () => void }) {
   const id = useId();
@@ -104,7 +107,7 @@ export function PasswordRecoveryPage() {
 
   const goHome = () => window.location.replace('/');
   return (
-    <main className="mx-auto min-h-dvh max-w-lg bg-[#FFFBF7] p-4 text-stone-900">
+    <main className="mx-auto min-h-dvh max-w-lg bg-cream p-4 text-stone-900 sm:border-x sm:border-stone-200">
       <h1 className="mt-6 text-xl font-bold">Pemulihan akun Dkriuk</h1>
       <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
         {state === 'checking' && <p role="status">Memeriksa tautan...</p>}

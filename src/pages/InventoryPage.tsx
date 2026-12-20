@@ -2,6 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Package, Plus, UtensilsCrossed, X } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
+import { EmptyState } from '../components/EmptyState';
+import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
 import {
@@ -26,13 +28,13 @@ const STOCK_UNITS = ['potong', 'ekor', 'kg', 'gram', 'pcs'];
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
 const PRIMARY_BASE =
-  'rounded-xl bg-orange-600 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
+  'rounded-xl bg-orange-700 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
 const PRIMARY_BUTTON = `min-h-12 w-full px-4 ${PRIMARY_BASE}`;
 const PRIMARY_BUTTON_SMALL = `min-h-11 w-full px-4 ${PRIMARY_BASE}`;
 const SECONDARY_BASE = 'rounded-xl bg-stone-100 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const SECONDARY_BUTTON = `min-h-11 px-4 ${SECONDARY_BASE}`;
 const FIELD_BASE =
-  'min-h-12 rounded-xl border border-stone-300 bg-white text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+  'min-h-12 rounded-xl border border-stone-300 bg-white text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
 const FIELD = `w-full px-4 text-base ${FIELD_BASE}`;
 const LABEL = 'block text-sm font-semibold';
 const HINT = 'mt-1 text-sm text-stone-600';
@@ -56,46 +58,27 @@ function describeError(error: unknown, fallback: string): string {
   return message ?? fallback;
 }
 
-interface SheetProps {
+interface FormSheetProps {
   title: string;
   onClose: () => void;
   onSubmit?: (event: FormEvent) => void;
   children: ReactNode;
 }
 
-/** Bottom sheet berisi formulir. */
-function Sheet({ title, onClose, onSubmit, children }: SheetProps) {
-  const titleId = useId();
+/** Bottom sheet berisi formulir, memakai perilaku dialog yang sama dengan popup lain. */
+function FormSheet({ title, onClose, onSubmit, children }: FormSheetProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit?.(event);
         }}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold break-words">
-            {title}
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
         {children}
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -237,7 +220,7 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
   }
 
   return (
-    <Sheet title={menu ? 'Ubah Menu' : 'Tambah Menu'} onClose={onClose} onSubmit={handleSubmit}>
+    <FormSheet title={menu ? 'Ubah Menu' : 'Tambah Menu'} onClose={onClose} onSubmit={handleSubmit}>
       <label htmlFor={ids.name} className={`mt-3 ${LABEL}`}>
         Nama Menu
       </label>
@@ -476,7 +459,7 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
           type="checkbox"
           checked={isAvailable}
           onChange={(event) => setIsAvailable(event.target.checked)}
-          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
         />
         <span>
           <span className="block font-semibold">Menu dijual</span>
@@ -486,7 +469,7 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
 
       <FormError message={error} />
       <SheetActions isBusy={isBusy} saveLabel="Simpan Menu" onClose={onClose} />
-    </Sheet>
+    </FormSheet>
   );
 }
 
@@ -527,7 +510,7 @@ function CategorySheet({ categories, onClose }: { categories: Category[]; onClos
   }
 
   return (
-    <Sheet title="Kelola Kategori" onClose={onClose} onSubmit={handleAdd}>
+    <FormSheet title="Kelola Kategori" onClose={onClose} onSubmit={handleAdd}>
       <ul className="mt-2 divide-y divide-stone-200">
         {categories.map((category) => (
           <li key={category.id} className="py-3">
@@ -619,7 +602,7 @@ function CategorySheet({ categories, onClose }: { categories: Category[]; onClos
       <button type="button" onClick={onClose} className={`mt-5 ${PRIMARY_BUTTON}`}>
         Selesai
       </button>
-    </Sheet>
+    </FormSheet>
   );
 }
 
@@ -657,13 +640,18 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
       </div>
 
       {menus.length === 0 ? (
-        <div className={`mt-3 p-6 text-center ${CARD_BASE}`}>
-          <UtensilsCrossed size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-          <p className="mt-3 font-semibold">Belum ada menu</p>
-          <p className="mt-1 text-sm text-stone-600">Tambahkan menu yang Anda jual supaya muncul di layar Kasir.</p>
-          <button type="button" onClick={() => setFormMenu(null)} className={`mt-4 w-full ${SECONDARY_BUTTON}`}>
-            + Tambah Menu
-          </button>
+        <div className={`mt-3 ${CARD_BASE}`}>
+          <EmptyState
+            variant="plain"
+            icon={UtensilsCrossed}
+            title="Belum ada menu"
+            description="Tambahkan menu yang Anda jual supaya muncul di layar Kasir."
+            action={
+              <button type="button" onClick={() => setFormMenu(null)} className={`w-full ${SECONDARY_BUTTON}`}>
+                Tambah Menu
+              </button>
+            }
+          />
         </div>
       ) : (
         groups.map((group) => (
@@ -771,7 +759,7 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
   }
 
   return (
-    <Sheet title={stock ? 'Ubah Bahan Stok' : 'Tambah Bahan Stok'} onClose={onClose} onSubmit={handleSubmit}>
+    <FormSheet title={stock ? 'Ubah Bahan Stok' : 'Tambah Bahan Stok'} onClose={onClose} onSubmit={handleSubmit}>
       <label htmlFor={ids.name} className={`mt-3 ${LABEL}`}>
         Nama Bahan
       </label>
@@ -848,7 +836,7 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
           type="checkbox"
           checked={isPackaging}
           onChange={(event) => setIsPackaging(event.target.checked)}
-          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
         />
         <span>
           <span className="block font-semibold">Kemasan / plastik</span>
@@ -864,7 +852,7 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
             type="checkbox"
             checked={isActive}
             onChange={(event) => setIsActive(event.target.checked)}
-            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
           />
           <span>
             <span className="block font-semibold">Bahan masih dipakai</span>
@@ -879,7 +867,7 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
 
       <FormError message={error} />
       <SheetActions isBusy={isBusy} onClose={onClose} />
-    </Sheet>
+    </FormSheet>
   );
 }
 
@@ -923,7 +911,7 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
   }
 
   return (
-    <Sheet title={`${mode === 'restock' ? 'Restock' : 'Penyesuaian Stok'}: ${stock.name}`} onClose={onClose} onSubmit={handleSubmit}>
+    <FormSheet title={`${mode === 'restock' ? 'Restock' : 'Penyesuaian Stok'}: ${stock.name}`} onClose={onClose} onSubmit={handleSubmit}>
       <p className="mt-2 text-sm text-stone-600">
         Stok sekarang:{' '}
         <strong className="font-bold tabular-nums text-stone-900">
@@ -990,7 +978,7 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
           {isBusy ? 'Menyimpan...' : 'Simpan'}
         </button>
       </div>
-    </Sheet>
+    </FormSheet>
   );
 }
 
@@ -1019,13 +1007,18 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
       </button>
 
       {groups.length === 0 ? (
-        <div className={`mt-3 p-6 text-center ${CARD_BASE}`}>
-          <Package size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-          <p className="mt-3 font-semibold">Belum ada bahan stok</p>
-          <p className="mt-1 text-sm text-stone-600">Catat bahan seperti ayam atau box nasi supaya stoknya terhitung otomatis.</p>
-          <button type="button" onClick={() => setSheet({ kind: 'form', stock: null })} className={`mt-4 w-full ${SECONDARY_BUTTON}`}>
-            + Tambah Bahan Stok
-          </button>
+        <div className={`mt-3 ${CARD_BASE}`}>
+          <EmptyState
+            variant="plain"
+            icon={Package}
+            title="Belum ada bahan stok"
+            description="Catat bahan seperti ayam atau box nasi supaya stoknya terhitung otomatis."
+            action={
+              <button type="button" onClick={() => setSheet({ kind: 'form', stock: null })} className={`w-full ${SECONDARY_BUTTON}`}>
+                Tambah Bahan Stok
+              </button>
+            }
+          />
         </div>
       ) : groups.map(({ label, items }) => (
         <section key={label} aria-label={label} className="mt-4">
@@ -1064,7 +1057,7 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
                     type="button"
                     onClick={() => setSheet({ kind: 'restock', stock })}
                     aria-label={`Restock ${stock.name}`}
-                    className="min-h-11 rounded-xl bg-orange-600 px-2 font-semibold text-white hover:bg-orange-700"
+                    className="min-h-11 rounded-xl bg-orange-700 px-2 font-semibold text-white hover:bg-orange-800"
                   >
                     + Restock
                   </button>
@@ -1123,8 +1116,8 @@ export function InventoryPage() {
   const stockItems = useLiveQuery(() => db.stock_items.where('store_id').equals(store.id).toArray(), [store.id], NO_STOCK);
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">Stok</h2>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">Stok</h2>
 
       <div role="tablist" aria-label="Bagian halaman Stok" className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
         {TABS.map(({ key, label }) => {
@@ -1137,7 +1130,7 @@ export function InventoryPage() {
               aria-selected={isSelected}
               onClick={() => setTab(key)}
               className={`min-h-12 rounded-xl font-semibold ${
-                isSelected ? 'bg-white text-orange-600 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                isSelected ? 'bg-white text-orange-700 shadow-xs' : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               {label}

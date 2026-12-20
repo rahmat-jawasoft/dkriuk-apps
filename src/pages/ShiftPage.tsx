@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CircleCheck, Wallet, X } from 'lucide-react';
+import { CircleCheck, Wallet } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
+import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
 import { ActionError, closeShift, getOpenShift, openShift } from '../db/actions';
@@ -14,13 +15,13 @@ const NO_ORDERS: Order[] = [];
 const NO_EXPENSES: Expense[] = [];
 
 const PRIMARY_BUTTON =
-  'min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
+  'min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
 const SECONDARY_BUTTON =
   'min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const DANGER_BUTTON =
   'min-h-11 w-full rounded-xl bg-red-600 px-4 font-semibold text-white hover:bg-red-700 disabled:opacity-50';
 const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
 
 /** Kalimat selisih laci: negatif = kurang, positif = lebih, 0 = pas. */
 function describeCashDiff(diff: number): string {
@@ -102,8 +103,8 @@ function ClosedShiftView() {
   }
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">Shift</h2>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">Shift</h2>
 
       <form onSubmit={handleSubmit} className="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
         <div className="text-center">
@@ -155,7 +156,7 @@ function StatCard({ label, value, note }: { label: string; value: number; note?:
     <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-xs">
       <p className="text-xs text-stone-600">{label}</p>
       <p className="mt-1 font-bold tabular-nums">{formatRupiah(value)}</p>
-      {note && <p className="mt-0.5 text-[11px] text-stone-600 tabular-nums">{note}</p>}
+      {note && <p className="mt-0.5 text-xs text-stone-600 tabular-nums">{note}</p>}
     </div>
   );
 }
@@ -168,7 +169,6 @@ interface CloseShiftSheetProps {
 
 function CloseShiftSheet({ shift, closingCashExpected, onClose }: CloseShiftSheetProps) {
   const { showToast } = useToast();
-  const titleId = useId();
   const cashFieldId = useId();
   const notesFieldId = useId();
   const [closingCashActual, setClosingCashActual] = useState(0);
@@ -194,29 +194,8 @@ function CloseShiftSheet({ shift, closingCashExpected, onClose }: CloseShiftShee
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold">
-            Tutup Kasir &amp; Hitung Laci
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
+    <Sheet title="Tutup Kasir & Hitung Laci" onClose={onClose}>
+      <form onSubmit={handleSubmit}>
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-100 p-3">
           <p className="text-sm text-stone-600">Uang Tunai Seharusnya</p>
           <p className="text-xl font-bold tabular-nums">{formatRupiah(closingCashExpected)}</p>
@@ -267,7 +246,7 @@ function CloseShiftSheet({ shift, closingCashExpected, onClose }: CloseShiftShee
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -295,8 +274,8 @@ function OpenShiftView({ shift }: { shift: Shift }) {
   }
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">Shift</h2>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">Shift</h2>
 
       <div className="mt-4 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700">
         <CircleCheck size={32} className="shrink-0" aria-hidden="true" />
@@ -347,8 +326,8 @@ export function ShiftPage() {
 
   if (openShiftRecord === undefined) {
     return (
-      <div className="pb-24">
-        <h2 className="text-xl font-bold">Shift</h2>
+      <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+        <h2 className="text-2xl font-bold tracking-tight">Shift</h2>
         <p className="mt-4 text-stone-600">Memuat...</p>
       </div>
     );

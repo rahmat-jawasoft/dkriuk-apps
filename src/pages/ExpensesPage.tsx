@@ -1,7 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Plus, ShoppingBasket, X } from 'lucide-react';
+import { Plus, ShoppingBasket } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
+import { EmptyState } from '../components/EmptyState';
+import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
 import { ActionError, addExpense, getOpenShift } from '../db/actions';
@@ -22,13 +24,13 @@ const CATEGORIES: { key: ExpenseCategory; label: string; hint: string; badge: st
     key: 'operasional',
     label: 'Operasional',
     hint: 'Gas, listrik, sewa tempat, parkir',
-    badge: 'bg-sky-50 text-sky-700 border-sky-200',
+    badge: 'bg-stone-100 text-stone-700 border-stone-200',
   },
   {
     key: 'gaji',
     label: 'Gaji',
     hint: 'Upah karyawan atau kasir',
-    badge: 'bg-violet-50 text-violet-700 border-violet-200',
+    badge: 'bg-stone-100 text-stone-700 border-stone-200',
   },
   {
     key: 'lainnya',
@@ -41,11 +43,11 @@ const CATEGORIES: { key: ExpenseCategory; label: string; hint: string; badge: st
 const CATEGORY_BY_KEY = new Map(CATEGORIES.map((category) => [category.key, category]));
 
 const PRIMARY_BUTTON =
-  'min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
+  'min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
 const SECONDARY_BUTTON =
   'min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
 
 interface ExpenseFormSheetProps {
   hasOpenShift: boolean;
@@ -55,7 +57,6 @@ interface ExpenseFormSheetProps {
 function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
   const { store, activeStaff } = useSession();
   const { showToast } = useToast();
-  const titleId = useId();
   const nameFieldId = useId();
   const amountFieldId = useId();
   const drawerFieldId = useId();
@@ -93,29 +94,8 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold">
-            Catat Belanja / Pengeluaran
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
+    <Sheet title="Catat Belanja / Pengeluaran" onClose={onClose}>
+      <form onSubmit={handleSubmit}>
         <label htmlFor={nameFieldId} className="mt-3 block text-sm font-semibold">
           Nama Belanja
         </label>
@@ -140,7 +120,7 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
                 <label
                   key={item.key}
                   className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2 ${
-                    isSelected ? 'border-orange-600 bg-orange-50' : 'border-stone-200 bg-white'
+                    isSelected ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white'
                   }`}
                 >
                   <input
@@ -149,7 +129,7 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
                     value={item.key}
                     checked={isSelected}
                     onChange={() => setCategory(item.key)}
-                    className="h-5 w-5 shrink-0 accent-orange-600"
+                    className="h-5 w-5 shrink-0 accent-orange-700"
                   />
                   <span className="min-w-0">
                     <span className="block font-semibold">{item.label}</span>
@@ -180,7 +160,7 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
             checked={hasOpenShift && paidFromDrawer}
             disabled={!hasOpenShift}
             onChange={(event) => setPaidFromDrawer(event.target.checked)}
-            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
           />
           <span className="min-w-0">
             <span className="block font-semibold">Ambil Uang dari Laci Kasir</span>
@@ -201,7 +181,7 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -266,8 +246,8 @@ export function ExpensesPage() {
   })).filter((category) => category.total > 0);
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">Belanja</h2>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">Belanja</h2>
 
       <button type="button" onClick={() => setIsFormOpen(true)} className={`mt-4 flex items-center justify-center gap-2 ${PRIMARY_BUTTON}`}>
         <Plus size={20} aria-hidden="true" />
@@ -296,13 +276,17 @@ export function ExpensesPage() {
       </section>
 
       {expenses.length === 0 ? (
-        <div className="mt-3 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
-          <ShoppingBasket size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-          <p className="mt-3 font-semibold">Belum ada belanja hari ini</p>
-          <p className="mt-1 text-sm text-stone-600">Catat tiap kali beli bahan atau keluar uang, supaya untung terhitung benar.</p>
-          <button type="button" onClick={() => setIsFormOpen(true)} className={`mt-4 ${SECONDARY_BUTTON}`}>
-            + Catat Belanja
-          </button>
+        <div className="mt-3">
+          <EmptyState
+            icon={ShoppingBasket}
+            title="Belum ada belanja hari ini"
+            description="Catat tiap kali beli bahan atau keluar uang, supaya untung terhitung benar."
+            action={
+              <button type="button" onClick={() => setIsFormOpen(true)} className={SECONDARY_BUTTON}>
+                Catat Belanja
+              </button>
+            }
+          />
         </div>
       ) : (
         <ul className="mt-3 space-y-3">

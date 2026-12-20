@@ -56,7 +56,7 @@ export function SetupPage({ initialMode }: { initialMode: 'signup' | 'signin' })
   }
 
   return (
-    <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-[#FFFBF7] px-4 py-8 text-stone-900">
+    <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-cream px-4 py-8 text-stone-900 sm:border-x sm:border-stone-200">
       <div className="mb-6 text-center">
         <img src="/dkriuk-192.png" width={80} height={80} alt="" className="mx-auto mb-4 rounded-3xl" />
         <h1 className="text-2xl font-bold">Dkriuk</h1>
@@ -105,7 +105,7 @@ export function SetupPage({ initialMode }: { initialMode: 'signup' | 'signin' })
           onClick={handleUseLocalMode}
           disabled={isBusy || isOpeningCloud || !canHashPin}
           className={`mt-4 min-h-12 w-full rounded-xl px-4 font-semibold transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${
-            supabase ? 'bg-stone-100 text-stone-800 hover:bg-stone-200' : 'bg-orange-600 text-white hover:bg-orange-700'
+            supabase ? 'bg-stone-100 text-stone-800 hover:bg-stone-200' : 'bg-orange-700 text-white hover:bg-orange-800'
           }`}
         >
           {isBusy ? 'Menyiapkan toko...' : 'Gunakan Mode Lokal Saja'}

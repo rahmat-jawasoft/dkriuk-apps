@@ -19,7 +19,7 @@ interface CloudAuthFormProps {
 }
 
 const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
 
 /** Formulir Daftar / Masuk akun toko (email + kata sandi Supabase). */
 export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated, submitLabel }: CloudAuthFormProps) {
@@ -100,7 +100,7 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
               aria-selected={mode === key}
               onClick={() => switchMode(key)}
               className={`min-h-11 rounded-xl font-semibold ${
-                mode === key ? 'bg-white text-orange-600 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                mode === key ? 'bg-white text-orange-700 shadow-xs' : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               {key === 'signup' ? 'Daftar' : 'Masuk'}
@@ -169,7 +169,7 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
       <button
         type="submit"
         disabled={isBusy}
-        className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+        className="mt-4 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
       >
         {isBusy ? 'Memproses...' : submitLabel[mode]}
       </button>

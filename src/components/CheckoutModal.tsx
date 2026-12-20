@@ -1,9 +1,10 @@
-import { Banknote, Minus, Motorbike, Plus, QrCode, X, type LucideIcon } from 'lucide-react';
+import { Banknote, Minus, Motorbike, Plus, QrCode, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { isOjolChannel } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { OrderChannel, PaymentMethod } from '../types/models';
 import { CurrencyInput } from './CurrencyInput';
+import { Sheet } from './Sheet';
 
 export interface PackagingOption {
   stockItemId: string;
@@ -62,7 +63,6 @@ export function CheckoutModal({
   onConfirm,
   onClose,
 }: CheckoutModalProps) {
-  const titleId = useId();
   const cashFieldId = useId();
   const [method, setMethod] = useState<PaymentMethod>(isOjolChannel(channel) ? 'ojol' : 'cash');
   const [cashReceived, setCashReceived] = useState(0);
@@ -104,33 +104,8 @@ export function CheckoutModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
-      onClick={isBusy ? undefined : onClose}
-    >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold">
-            Pembayaran
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            disabled={isBusy}
-            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100 disabled:opacity-50"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
+    <Sheet title="Pembayaran" onClose={onClose} dismissible={!isBusy}>
+      <form onSubmit={handleSubmit}>
         <div className="mt-2 rounded-xl border border-stone-200 bg-stone-100 p-3">
           <p className="text-sm text-stone-600">
             Total • {itemCount} Item • {CHANNEL_LABELS[channel]}
@@ -204,8 +179,8 @@ export function CheckoutModal({
               return (
                 <label
                   key={key}
-                  className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border text-sm font-semibold ${
-                    isSelected ? 'border-orange-600 bg-orange-50 text-stone-900' : 'border-stone-200 bg-white text-stone-800'
+                  className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border text-sm font-semibold focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
+                    isSelected ? 'border-orange-700 bg-orange-50 text-stone-900' : 'border-stone-200 bg-white text-stone-800'
                   }`}
                 >
                   <input
@@ -293,11 +268,11 @@ export function CheckoutModal({
         <button
           type="submit"
           disabled={isBusy || !canConfirm}
-          className="mt-5 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+          className="mt-5 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
         >
           {isBusy ? 'Menyimpan...' : 'Selesaikan Transaksi'}
         </button>
       </form>
-    </div>
+    </Sheet>
   );
 }

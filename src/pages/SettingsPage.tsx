@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, Plus, QrCode, Upload, X } from 'lucide-react';
+import { Download, Plus, QrCode, Upload } from 'lucide-react';
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { CloudAuthForm } from '../components/CloudAuthForm';
 import { PasswordInput } from '../components/PasswordInput';
+import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useSession, type SyncStatus } from '../context/SessionContext';
 import { ActionError, saveStaff, updateStore, type ActionErrorCode } from '../db/actions';
@@ -28,17 +29,18 @@ const NO_STAFF: StaffPin[] = [];
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
 const PRIMARY_BASE =
-  'rounded-xl bg-orange-600 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
+  'rounded-xl bg-orange-700 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
 const PRIMARY_BUTTON = `min-h-12 w-full px-4 ${PRIMARY_BASE}`;
 const PRIMARY_BUTTON_SMALL = `min-h-11 w-full px-4 ${PRIMARY_BASE}`;
 const SECONDARY_BASE = 'rounded-xl bg-stone-100 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const SECONDARY_BUTTON = `min-h-11 px-4 ${SECONDARY_BASE}`;
 const DANGER_BUTTON = 'min-h-11 rounded-xl bg-red-600 px-4 font-semibold text-white hover:bg-red-700 disabled:opacity-50';
 const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
 const LABEL = 'block text-sm font-semibold';
 const HINT = 'mt-1 text-sm text-stone-600';
-const CARD = 'mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
+const CARD = 'mt-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
+const GROUP = 'mt-5 text-sm font-bold text-stone-600';
 
 const ROLE_LABELS: Record<StaffRole, string> = { owner: 'Pemilik', cashier: 'Kasir' };
 const OJOL_APPS: { key: OjolChannel; label: string }[] = [
@@ -218,7 +220,7 @@ function CommissionCard() {
             <label htmlFor={`${baseId}-${key}`} className="block text-sm font-semibold">
               {label}
             </label>
-            <div className="mt-1 flex min-h-12 items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 focus-within:border-orange-600 focus-within:ring-2 focus-within:ring-orange-200">
+            <div className="mt-1 flex min-h-12 items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200">
               <input
                 id={`${baseId}-${key}`}
                 type="text"
@@ -345,7 +347,7 @@ function QrisCard() {
 function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: () => void }) {
   const { store } = useSession();
   const { showToast } = useToast();
-  const ids = { title: useId(), name: useId(), pin: useId(), confirm: useId() };
+  const ids = { name: useId(), pin: useId(), confirm: useId() };
   const [name, setName] = useState(staff?.name ?? '');
   const [role, setRole] = useState<StaffRole>(staff?.role ?? 'cashier');
   const [pin, setPin] = useState('');
@@ -376,30 +378,8 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={ids.title}
-        noValidate
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={ids.title} className="text-lg font-bold break-words">
-            {staff ? `Ubah ${staff.name}` : 'Tambah Staf'}
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
+    <Sheet title={staff ? `Ubah ${staff.name}` : 'Tambah Staf'} onClose={onClose}>
+      <form noValidate onSubmit={handleSubmit}>
         <label htmlFor={ids.name} className={`mt-3 ${LABEL}`}>
           Nama
         </label>
@@ -420,8 +400,8 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
             {(['cashier', 'owner'] as const).map((option) => (
               <label
                 key={option}
-                className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 ${
-                  role === option ? 'border-orange-600 bg-orange-50' : 'border-stone-200 bg-white'
+                className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
+                  role === option ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white'
                 }`}
               >
                 <input type="radio" name="staff-role" className="sr-only" checked={role === option} onChange={() => setRole(option)} />
@@ -469,7 +449,7 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
               type="checkbox"
               checked={isActive}
               onChange={(event) => setIsActive(event.target.checked)}
-              className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+              className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
             />
             <span>
               <span className="block font-semibold">Staf masih aktif</span>
@@ -488,7 +468,7 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -840,13 +820,16 @@ export function SettingsPage() {
   const { store } = useSession();
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">Pengaturan</h2>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">Pengaturan</h2>
       {/* key = id toko: setelah data dipulihkan dari cadangan, formulir diisi ulang dari toko yang baru. */}
+      <h3 className={GROUP}>Toko</h3>
       <ProfileCard key={`profile-${store.id}`} />
       <CommissionCard key={`commission-${store.id}`} />
       <QrisCard />
+      <h3 className={GROUP}>Tim</h3>
       <StaffCard />
+      <h3 className={GROUP}>Akun &amp; Data</h3>
       <CloudCard />
       <BackupCard />
     </div>

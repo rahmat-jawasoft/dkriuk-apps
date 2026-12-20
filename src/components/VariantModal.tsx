@@ -1,8 +1,9 @@
-import { Minus, Plus, X } from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { getUnitPrice } from '../lib/calculations';
 import { formatRupiah } from '../lib/format';
 import type { MenuItem, OrderChannel } from '../types/models';
+import { Sheet } from './Sheet';
 
 export interface VariantSelection {
   variantName: string | null;
@@ -22,7 +23,6 @@ interface VariantModalProps {
 
 /** Bottom sheet pilih potongan ayam, level sambal, catatan, dan jumlah. */
 export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantModalProps) {
-  const titleId = useId();
   const noteFieldId = useId();
   const hasVariants = menu.variants.length > 0;
   const hasSambal = menu.sambal_options.length > 0;
@@ -45,32 +45,12 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-bold break-words">
-              {menu.name}
-            </h2>
-            {maxQty !== null && <p className="text-sm text-stone-600">Sisa stok: {maxQty} porsi</p>}
-          </div>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
+    <Sheet
+      title={menu.name}
+      description={maxQty !== null ? `Sisa stok: ${maxQty} porsi` : undefined}
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit}>
         {hasVariants && (
           <fieldset className="mt-3">
             <legend className="text-sm font-semibold">Pilih Potongan</legend>
@@ -80,8 +60,8 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
                 return (
                   <label
                     key={option.name}
-                    className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 ${
-                      isSelected ? 'border-orange-600 bg-orange-50' : 'border-stone-200 bg-white'
+                    className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
+                      isSelected ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white'
                     }`}
                   >
                     <input
@@ -92,7 +72,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
                       onChange={() => setVariantName(option.name)}
                     />
                     <span className="font-semibold">{option.name}</span>
-                    <span className="text-sm font-bold tabular-nums text-orange-600">
+                    <span className="text-sm font-bold tabular-nums text-orange-700">
                       {formatRupiah(getUnitPrice(menu, channel, option))}
                     </span>
                   </label>
@@ -111,8 +91,8 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
                 return (
                   <label
                     key={option}
-                    className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold ${
-                      isSelected ? 'border-orange-600 bg-orange-50 text-stone-900' : 'border-stone-200 bg-white text-stone-800'
+                    className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
+                      isSelected ? 'border-orange-700 bg-orange-50 text-stone-900' : 'border-stone-200 bg-white text-stone-800'
                     }`}
                   >
                     <input
@@ -141,7 +121,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
           maxLength={60}
           autoComplete="off"
           placeholder="Contoh: sambal dipisah"
-          className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200"
+          className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
         />
 
         <div className="mt-4 flex items-center justify-between gap-3">
@@ -174,11 +154,11 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
         <button
           type="submit"
           disabled={needsVariant}
-          className="mt-5 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+          className="mt-5 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
         >
           {needsVariant ? 'Pilih potongan dulu' : `Tambah ke Keranjang • ${formatRupiah(unitPrice * qty)}`}
         </button>
       </form>
-    </div>
+    </Sheet>
   );
 }

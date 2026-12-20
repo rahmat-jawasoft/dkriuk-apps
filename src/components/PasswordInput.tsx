@@ -21,7 +21,7 @@ export function PasswordInput({ id, fieldName, className, ...props }: PasswordIn
         title={label}
         disabled={props.disabled}
         onClick={() => setVisible((wasVisible) => !wasVisible)}
-        className="absolute top-1/2 right-1 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-stone-600 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-orange-600 disabled:opacity-50"
+        className="absolute top-1/2 right-1 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-stone-600 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-orange-700 disabled:opacity-50"
       >
         <Icon size={20} aria-hidden="true" />
       </button>

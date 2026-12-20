@@ -1,8 +1,9 @@
-import { CircleCheck, Copy, Send, X } from 'lucide-react';
+import { CircleCheck, Copy, Send } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, PAYMENT_METHOD_LABELS } from '../lib/format';
 import { buildWhatsAppUrl, formatReceiptText, isValidWaPhone } from '../lib/whatsapp';
 import type { Order, Store } from '../types/models';
+import { Sheet } from './Sheet';
 import { useToast } from './Toast';
 
 interface ReceiptModalProps {
@@ -14,12 +15,11 @@ interface ReceiptModalProps {
 }
 
 const WA_BUTTON =
-  'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98]';
+  'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98]';
 
 /** Bottom sheet struk digital: muncul setelah transaksi selesai, bisa dikirim ke WhatsApp atau disalin. */
 export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Berikutnya' }: ReceiptModalProps) {
   const { showToast } = useToast();
-  const titleId = useId();
   const phoneFieldId = useId();
   const phoneHintId = useId();
   const [phone, setPhone] = useState('');
@@ -39,30 +39,16 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="flex items-center gap-2 text-lg font-bold">
-            <CircleCheck size={24} className="shrink-0 text-emerald-700" aria-hidden="true" />
-            Struk Pesanan
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-2 rounded-2xl border border-stone-200 bg-[#FFFBF7] p-4">
+    <Sheet
+      title={
+        <>
+          <CircleCheck size={24} className="shrink-0 text-emerald-700" aria-hidden="true" />
+          Struk Pesanan
+        </>
+      }
+      onClose={onClose}
+    >
+      <div className="mt-2 rounded-2xl border border-stone-200 bg-cream p-4">
           <p className="text-center font-bold">{store.name}</p>
           {order.status === 'voided' && (
             <p className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1 text-center text-sm font-bold text-red-700">
@@ -142,7 +128,7 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
           aria-describedby={phoneHintId}
           className={`mt-1 min-h-12 w-full rounded-xl border bg-white px-4 text-base tabular-nums text-stone-900 outline-none focus:ring-2 ${
             isPhoneValid
-              ? 'border-stone-300 focus:border-orange-600 focus:ring-orange-200'
+              ? 'border-stone-300 focus:border-orange-700 focus:ring-orange-200'
               : 'border-red-600 focus:ring-red-200'
           }`}
         />
@@ -187,7 +173,6 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
             {closeLabel}
           </button>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

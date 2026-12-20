@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, ReceiptText, X } from 'lucide-react';
+import { Download, ReceiptText } from 'lucide-react';
 import { useId, useMemo, useState, type FormEvent } from 'react';
+import { EmptyState } from '../components/EmptyState';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { RevenueBarChart, TopItemsChart } from '../components/ReportCharts';
+import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
 import { ActionError, voidOrder, type ActionErrorCode } from '../db/actions';
@@ -49,7 +51,7 @@ const CHANNELS: OrderChannel[] = ['dine_in', 'takeaway', 'gofood', 'grabfood', '
 const CARD = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
 const SECONDARY_BUTTON = 'min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-600 focus:ring-2 focus:ring-orange-200';
+  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
 
 const VOID_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   ALASAN_KOSONG: 'Isi dulu alasan dibatalkan.',
@@ -69,7 +71,6 @@ interface VoidOrderSheetProps {
 
 function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
   const { showToast } = useToast();
-  const titleId = useId();
   const reasonFieldId = useId();
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -96,33 +97,12 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        noValidate
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-bold">
-              Batalkan Pesanan (Void)
-            </h2>
-            <p className="text-sm text-stone-600">Pesanan dibatalkan dan stok otomatis dikembalikan</p>
-          </div>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
+    <Sheet
+      title="Batalkan Pesanan (Void)"
+      description="Pesanan dibatalkan dan stok otomatis dikembalikan"
+      onClose={onClose}
+    >
+      <form noValidate onSubmit={handleSubmit}>
         <div className="mt-3 rounded-xl border border-stone-200 bg-stone-100 p-3">
           <div className="flex items-baseline justify-between gap-3">
             <p className="font-semibold tabular-nums">{order.order_number}</p>
@@ -180,7 +160,7 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -340,8 +320,8 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
   }
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">Laporan</h2>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">Laporan</h2>
 
       <div role="radiogroup" aria-label="Rentang tanggal" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1">
         {RANGE_PILLS.map(({ key, label }) => {
@@ -354,7 +334,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
               aria-checked={isSelected}
               onClick={() => selectRange(key)}
               className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold whitespace-nowrap ${
-                isSelected ? 'border-orange-600 bg-orange-600 text-white' : 'border-stone-200 bg-white text-stone-800'
+                isSelected ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-200 bg-white text-stone-800'
               }`}
             >
               {label}
@@ -404,21 +384,29 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         {rangeLabel}
       </p>
 
-      <div className="mt-2 grid grid-cols-2 gap-3">
-        <section className="rounded-2xl border border-stone-200 bg-white p-3 shadow-xs" aria-label="Omzet Kotor">
-          <p className="text-sm text-stone-600">Omzet Kotor</p>
-          <p className="mt-1 text-lg font-bold tabular-nums">{formatRupiah(summary.omzetKotor)}</p>
-          <p className="mt-0.5 text-xs text-stone-600">{breakdown.completedCount} pesanan selesai</p>
+      <div className="mt-2 grid gap-3">
+        <section className="rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs" aria-label="Omzet Kotor">
+          <div className="flex items-baseline justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm text-stone-600">Omzet Kotor</p>
+              <p className="text-xs text-stone-600">{breakdown.completedCount} pesanan selesai</p>
+            </div>
+            <p className="shrink-0 text-xl font-bold tabular-nums">{formatRupiah(summary.omzetKotor)}</p>
+          </div>
         </section>
         <section
-          className={`rounded-2xl border p-3 shadow-xs ${
+          className={`rounded-2xl border px-4 py-3 shadow-xs ${
             isLoss ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
           }`}
           aria-label="Estimasi Untung Bersih"
         >
-          <p className="text-sm">{isLoss ? 'Estimasi Rugi' : 'Estimasi Untung Bersih'}</p>
-          <p className="mt-1 text-lg font-bold tabular-nums">{formatRupiah(Math.abs(summary.estimasiLabaBersih))}</p>
-          <p className="mt-0.5 text-xs">Setelah modal, komisi, dan beban</p>
+          <div className="flex items-baseline justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">{isLoss ? 'Estimasi Rugi' : 'Estimasi Untung Bersih'}</p>
+              <p className="text-xs">Setelah modal, komisi, dan beban</p>
+            </div>
+            <p className="shrink-0 text-2xl font-bold tabular-nums">{formatRupiah(Math.abs(summary.estimasiLabaBersih))}</p>
+          </div>
         </section>
       </div>
 
@@ -454,43 +442,45 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         </dl>
       </section>
 
-      <section className="mt-3 rounded-2xl border border-sky-200 bg-sky-50 p-4" aria-label="Belanja Bahan Baku">
+      <section className={`mt-3 ${CARD}`} aria-label="Belanja Bahan Baku">
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="font-bold text-stone-900">Belanja Bahan Baku</h3>
           <p className="shrink-0 text-lg font-bold tabular-nums text-stone-900">{formatRupiah(summary.belanjaBahanBaku)}</p>
         </div>
         <p className="mt-1 text-sm text-stone-600">
-          Ayam, tepung, minyak, sambal, kemasan. Ini uang yang keluar untuk belanja. Tidak dikurangkan lagi dari untung di atas,
-          karena modal bahan sudah dihitung per porsi.
+          Uang keluar untuk belanja bahan. Tidak dikurangkan lagi dari untung karena modal bahan sudah dihitung per porsi.
         </p>
       </section>
 
-      <section className={`mt-3 ${CARD}`} aria-label="Per Cara Bayar">
-        <h3 className="font-bold">Per Cara Bayar</h3>
-        <dl className="mt-2 space-y-2 text-sm">
-          {PAYMENT_METHODS.map((method) => (
-            <SummaryRow
-              key={method}
-              label={PAYMENT_METHOD_LABELS[method]}
-              hint={`${breakdown.byPaymentMethod[method].count} pesanan`}
-              value={formatRupiah(breakdown.byPaymentMethod[method].total)}
-            />
-          ))}
-        </dl>
-      </section>
-
-      <section className={`mt-3 ${CARD}`} aria-label="Per Saluran">
-        <h3 className="font-bold">Per Saluran</h3>
-        <dl className="mt-2 space-y-2 text-sm">
-          {CHANNELS.map((channel) => (
-            <SummaryRow
-              key={channel}
-              label={CHANNEL_LABELS[channel]}
-              hint={`${breakdown.byChannel[channel].count} pesanan`}
-              value={formatRupiah(breakdown.byChannel[channel].total)}
-            />
-          ))}
-        </dl>
+      <section className={`mt-3 ${CARD}`} aria-label="Rincian Pembayaran dan Saluran">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div aria-label="Per Cara Bayar">
+            <h3 className="font-bold">Per Cara Bayar</h3>
+            <dl className="mt-2 space-y-2 text-sm">
+              {PAYMENT_METHODS.map((method) => (
+                <SummaryRow
+                  key={method}
+                  label={PAYMENT_METHOD_LABELS[method]}
+                  hint={`${breakdown.byPaymentMethod[method].count} pesanan`}
+                  value={formatRupiah(breakdown.byPaymentMethod[method].total)}
+                />
+              ))}
+            </dl>
+          </div>
+          <div className="border-t border-stone-200 pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4" aria-label="Per Saluran">
+            <h3 className="font-bold">Per Saluran</h3>
+            <dl className="mt-2 space-y-2 text-sm">
+              {CHANNELS.map((channel) => (
+                <SummaryRow
+                  key={channel}
+                  label={CHANNEL_LABELS[channel]}
+                  hint={`${breakdown.byChannel[channel].count} pesanan`}
+                  value={formatRupiah(breakdown.byChannel[channel].total)}
+                />
+              ))}
+            </dl>
+          </div>
+        </div>
       </section>
 
       <button
@@ -500,7 +490,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         className={`mt-3 flex w-full items-center justify-center gap-2 ${SECONDARY_BUTTON}`}
       >
         <Download size={18} aria-hidden="true" />
-        Download Laporan CSV
+        Unduh Laporan CSV
       </button>
 
       <h3 className="mt-6 font-bold">
@@ -509,13 +499,17 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
       {breakdown.voidedCount > 0 && <p className="text-sm text-stone-600">{breakdown.voidedCount} di antaranya dibatalkan.</p>}
 
       {orders.length === 0 ? (
-        <div className="mt-2 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
-          <ReceiptText size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-          <p className="mt-3 font-semibold">Belum ada pesanan</p>
-          <p className="mt-1 text-sm text-stone-600">Tidak ada pesanan pada {range ? rangeLabel : 'tanggal ini'}.</p>
-          <button type="button" onClick={onGoToPos} className={`mt-4 w-full ${SECONDARY_BUTTON}`}>
-            Catat Pesanan di Kasir
-          </button>
+        <div className="mt-2">
+          <EmptyState
+            icon={ReceiptText}
+            title="Belum ada pesanan"
+            description={`Tidak ada pesanan pada ${range ? rangeLabel : 'tanggal ini'}.`}
+            action={
+              <button type="button" onClick={onGoToPos} className={`w-full ${SECONDARY_BUTTON}`}>
+                Catat Pesanan di Kasir
+              </button>
+            }
+          />
         </div>
       ) : (
         <>

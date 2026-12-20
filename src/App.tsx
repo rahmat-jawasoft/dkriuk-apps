@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { LockKeyhole } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { EmptyState } from './components/EmptyState';
 import { Layout, type TabKey } from './components/Layout';
 import { PinLockModal } from './components/PinLockModal';
 import { PasswordRecoveryPage } from './components/PasswordRecovery';
@@ -34,21 +35,23 @@ function OwnerGate({ pageTitle }: { pageTitle: string }) {
   const owners = staffList.filter((staff) => staff.role === 'owner');
 
   return (
-    <div className="pb-24">
-      <h2 className="text-xl font-bold">{pageTitle}</h2>
-      <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs">
-        <LockKeyhole size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-        <p className="mt-3 font-semibold">Khusus Pemilik</p>
-        <p className="mt-1 text-sm text-stone-600">
-          Halaman ini berisi modal, stok, dan keuangan toko. Masukkan PIN Pemilik untuk membukanya.
-        </p>
-        <button
-          type="button"
-          onClick={() => setIsPinOpen(true)}
-          className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98]"
-        >
-          Masukkan PIN Pemilik
-        </button>
+    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 className="text-2xl font-bold tracking-tight">{pageTitle}</h2>
+      <div className="mt-4">
+        <EmptyState
+          icon={LockKeyhole}
+          title="Khusus Pemilik"
+          description="Halaman ini berisi modal, stok, dan keuangan toko. Masukkan PIN Pemilik untuk membukanya."
+          action={
+            <button
+              type="button"
+              onClick={() => setIsPinOpen(true)}
+              className="min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98]"
+            >
+              Masukkan PIN Pemilik
+            </button>
+          }
+        />
       </div>
 
       {isPinOpen && (
@@ -111,7 +114,7 @@ function StoreGuard() {
 
   if (store === undefined) {
     return (
-      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center bg-[#FFFBF7] text-stone-600">
+      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center bg-cream text-stone-600 sm:border-x sm:border-stone-200">
         Memuat...
       </div>
     );

@@ -1,5 +1,5 @@
-import { Check, Delete, LockKeyhole, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Check, Delete, LockKeyhole } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   EMPTY_PIN_LOCK,
   getPinLockRemainingMs,
@@ -11,6 +11,7 @@ import {
   type PinLockState,
 } from '../lib/crypto';
 import type { StaffPin } from '../types/models';
+import { Sheet } from './Sheet';
 
 const PIN_LOCK_KEY = 'dkriuk_pin_lock';
 const MIN_PIN_LENGTH = 4;
@@ -45,7 +46,6 @@ interface PinLockModalProps {
 
 /** Bottom sheet keypad PIN 4-6 digit. Salah 5 kali berturut-turut mengunci keypad 30 detik. */
 export function PinLockModal({ title, description, candidates, onSuccess, onClose }: PinLockModalProps) {
-  const titleId = useId();
   const [pin, setPin] = useState('');
   const [lock, setLock] = useState<PinLockState>(readPinLock);
   const [now, setNow] = useState(() => Date.now());
@@ -130,8 +130,7 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
     function handleKeyDown(event: KeyboardEvent) {
       // Biarkan Enter membuka/menutup petunjuk, bukan mencoba PIN yang sedang diketik.
       if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('summary')) return;
-      if (event.key === 'Escape') onClose();
-      else if (/^\d$/.test(event.key)) pressDigit(event.key);
+      if (/^\d$/.test(event.key)) pressDigit(event.key);
       else if (event.key === 'Backspace') pressBackspace();
       else if (event.key === 'Enter') void submit(pin);
       else return;
@@ -139,7 +138,7 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, pressDigit, pressBackspace, submit, pin]);
+  }, [pressDigit, pressBackspace, submit, pin]);
 
   let message = error;
   if (!hasCandidates) message = 'Belum ada PIN yang aktif untuk dibuka.';
@@ -149,35 +148,17 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
     'grid h-16 place-items-center rounded-2xl bg-stone-100 text-2xl font-bold tabular-nums text-stone-900 transition hover:bg-stone-200 active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
+    <Sheet
+      title={
+        <>
+          <LockKeyhole size={24} className="shrink-0 text-orange-700" aria-hidden="true" />
+          {title}
+        </>
+      }
+      description={description}
+      onClose={onClose}
+    >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-start gap-3">
-            <LockKeyhole size={24} className="mt-0.5 shrink-0 text-orange-600" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2 id={titleId} className="text-lg font-bold break-words">
-                {title}
-              </h2>
-              {description && <p className="text-sm text-stone-600">{description}</p>}
-            </div>
-          </div>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div
           role="img"
           aria-label={`${pin.length} dari ${MAX_PIN_LENGTH} digit PIN terisi`}
           className="mt-4 flex justify-center gap-3"
@@ -186,7 +167,7 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
             <span
               key={index}
               className={`h-4 w-4 rounded-full border-2 ${
-                index < pin.length ? 'border-orange-600 bg-orange-600' : 'border-stone-300 bg-white'
+                index < pin.length ? 'border-orange-700 bg-orange-700' : 'border-stone-300 bg-white'
               }`}
             />
           ))}
@@ -224,7 +205,7 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
             aria-label="OK, periksa PIN"
             onClick={() => void submit(pin)}
             disabled={isKeypadDisabled || pin.length < MIN_PIN_LENGTH}
-            className="grid h-16 place-items-center rounded-2xl bg-orange-600 text-white transition hover:bg-orange-700 active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100"
+            className="grid h-16 place-items-center rounded-2xl bg-orange-700 text-white transition hover:bg-orange-800 active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100"
           >
             <Check size={28} aria-hidden="true" />
           </button>
@@ -235,7 +216,6 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
           <p>Jika PIN kasir terlupa, minta Pemilik membuka Pengaturan → Staf &amp; PIN → Ubah / Ganti PIN di samping nama kasir.</p>
           <p className="mt-2">Jika PIN Pemilik terlupa, Pemilik lain yang masih memiliki akses dapat menggantinya dari menu yang sama. Mengganti kata sandi akun cloud tidak mengubah PIN.</p>
         </details>
-      </div>
-    </div>
+    </Sheet>
   );
 }

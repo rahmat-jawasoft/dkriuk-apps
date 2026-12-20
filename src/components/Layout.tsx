@@ -13,13 +13,13 @@ import {
   ShoppingCart,
   Wallet,
   WifiOff,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useSession, type SyncStatus } from '../context/SessionContext';
 import type { StaffPin, StaffRole } from '../types/models';
 import { PinLockModal } from './PinLockModal';
+import { Sheet } from './Sheet';
 import { useToast } from './Toast';
 
 export type TabKey = 'pos' | 'shift' | 'expenses' | 'inventory' | 'reports';
@@ -96,29 +96,8 @@ function SyncStatusSheet({ onClose }: { onClose: () => void }) {
   const canSyncNow = syncStatus === 'pending' || syncStatus === 'error' || syncStatus === 'synced';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sync-status-title"
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="sync-status-title" className="text-lg font-bold">
-            Status Data
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className={`mt-2 flex items-start gap-3 rounded-xl border p-3 ${style}`}>
+    <Sheet title="Status Data" onClose={onClose}>
+      <div className={`mt-2 flex items-start gap-3 rounded-xl border p-3 ${style}`}>
           <Icon size={24} className="mt-0.5 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             <p className="font-bold">{label}</p>
@@ -140,13 +119,12 @@ function SyncStatusSheet({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={() => void syncNow()}
             disabled={!canSyncNow}
-            className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-4 font-semibold text-white transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+            className="mt-4 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
           >
             {syncStatus === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
           </button>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -164,7 +142,7 @@ function SyncBadge({ onOpen }: { onOpen: () => void }) {
       title={label}
       className="inline-flex min-h-11 items-center"
     >
-      <span className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap ${style}`}>
+      <span className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 text-xs font-semibold whitespace-nowrap ${style}`}>
         <Icon size={14} aria-hidden="true" />
         <span className="hidden max-w-[9rem] truncate min-[400px]:inline">{label}</span>
       </span>
@@ -182,33 +160,12 @@ function StaffSwitcherSheet({ onSelect, onClose }: StaffSwitcherSheetProps) {
   const { staffList, activeStaff } = useSession();
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
-      onClick={onClose}
+    <Sheet
+      title="Ganti Kasir"
+      description="Pilih siapa yang sedang menjaga kasir, lalu masukkan PIN-nya."
+      onClose={onClose}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="staff-switcher-title"
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <h2 id="staff-switcher-title" className="text-lg font-bold">
-            Ganti Kasir
-          </h2>
-          <button
-            type="button"
-            aria-label="Tutup"
-            onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-xl text-stone-600 hover:bg-stone-100"
-          >
-            <X size={22} aria-hidden="true" />
-          </button>
-        </div>
-        <p className="mb-4 text-sm text-stone-600">Pilih siapa yang sedang menjaga kasir, lalu masukkan PIN-nya.</p>
-
-        {staffList.length === 0 ? (
+      {staffList.length === 0 ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             Belum ada nama kasir yang aktif.
           </p>
@@ -223,7 +180,7 @@ function StaffSwitcherSheet({ onSelect, onClose }: StaffSwitcherSheetProps) {
                     onClick={() => (isActive ? onClose() : onSelect(staff))}
                     className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-4 text-left transition ${
                       isActive
-                        ? 'border-orange-600 bg-orange-50 text-stone-900'
+                        ? 'border-orange-700 bg-orange-50 text-stone-900'
                         : 'border-stone-200 bg-white text-stone-900 hover:bg-stone-100'
                     }`}
                   >
@@ -231,15 +188,14 @@ function StaffSwitcherSheet({ onSelect, onClose }: StaffSwitcherSheetProps) {
                       <span className="block truncate font-semibold">{staff.name}</span>
                       <span className="block text-xs text-stone-600">{ROLE_LABELS[staff.role]}</span>
                     </span>
-                    {isActive && <Check size={20} className="shrink-0 text-orange-600" aria-hidden="true" />}
+                    {isActive && <Check size={20} className="shrink-0 text-orange-700" aria-hidden="true" />}
                   </button>
                 </li>
               );
             })}
           </ul>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -262,7 +218,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
   }
 
   return (
-    <div className="relative mx-auto min-h-dvh max-w-lg bg-[#FFFBF7] text-stone-900">
+    <div className="relative mx-auto min-h-dvh max-w-lg bg-cream text-stone-900 sm:border-x sm:border-stone-200">
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
         {/* Baris utama header (h-14). Baris Mode Pemilik di bawahnya hanya muncul saat terbuka. */}
         <div className="flex h-14 items-center justify-between gap-2 px-3">
@@ -286,7 +242,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
             aria-current={isSettingsOpen ? 'page' : undefined}
             onClick={onOpenSettings}
             className={`grid h-11 w-11 place-items-center rounded-xl hover:bg-stone-100 ${
-              isSettingsOpen ? 'text-orange-600' : 'text-stone-600'
+              isSettingsOpen ? 'text-orange-700' : 'text-stone-600'
             }`}
           >
             <Settings size={22} aria-hidden="true" />
@@ -325,7 +281,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
 
       <nav
         aria-label="Menu utama"
-        className="fixed right-0 bottom-0 left-0 z-30 mx-auto grid h-16 max-w-lg grid-cols-5 border-t border-stone-200 bg-white"
+        className="fixed right-0 bottom-0 left-0 z-30 mx-auto grid h-[calc(4rem+env(safe-area-inset-bottom))] max-w-lg grid-cols-5 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)]"
       >
         {TABS.map(({ key, label, icon: Icon }) => {
           const isActive = key === activeTab;
@@ -335,8 +291,8 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onTabChange(key)}
-              className={`flex flex-col items-center justify-center gap-1 text-[11px] ${
-                isActive ? 'font-semibold text-orange-600' : 'text-stone-500 hover:text-stone-800'
+              className={`flex flex-col items-center justify-center gap-1 text-xs ${
+                isActive ? 'font-semibold text-orange-700' : 'text-stone-500 hover:text-stone-800'
               }`}
             >
               <Icon size={20} aria-hidden="true" />
