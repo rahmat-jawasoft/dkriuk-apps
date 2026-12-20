@@ -86,6 +86,7 @@ async function buildSeedRecords(storeId: string): Promise<SeedRecords> {
     store_id: storeId,
     name: 'Box Nasi',
     category_name: 'Kemasan',
+    is_packaging: true,
     unit: 'pcs',
     current_qty: 50,
     min_alert_qty: 10,

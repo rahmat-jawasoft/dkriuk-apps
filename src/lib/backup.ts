@@ -1,6 +1,14 @@
 import { db } from '../db/dexie';
 import type { SyncQueueItem } from '../types/models';
 import { localDateKey } from './format';
+import { normalizeStockCategory } from './stockCategories';
+
+/** Cadangan lama tidak punya is_packaging; kategori "Kemasan" jadi penanda saat dipulihkan. */
+function migrasiPenandaKemasan(row: BackupRecord): BackupRecord {
+  if (row.is_packaging !== undefined) return row;
+  const kategori = normalizeStockCategory(typeof row.category_name === 'string' ? row.category_name : null);
+  return { ...row, is_packaging: kategori?.toLocaleLowerCase('id') === 'kemasan' };
+}
 
 export const BACKUP_VERSION = 1;
 
@@ -139,7 +147,7 @@ export async function restoreBackup(backup: BackupFile): Promise<void> {
     const now = new Date().toISOString();
     const queue: SyncQueueItem[] = [];
     for (const name of BACKUP_TABLES) {
-      const rows = backup.tables[name];
+      const rows = name === 'stock_items' ? backup.tables[name].map(migrasiPenandaKemasan) : backup.tables[name];
       await db.table<BackupRecord, string>(name).bulkPut(rows);
       for (const row of rows) {
         queue.push({ table_name: name, record_id: row.id, payload: { ...row }, created_at: now, retry_count: 0, last_error: null });

@@ -57,6 +57,8 @@ describe('seedStoreData', () => {
     ]);
     expect(byName('Ayam Goreng Krispi').stock_links).toEqual([{ stock_item_id: ayam.id, qty: 1 }]);
     expect(byName('Es Teh Manis').stock_links).toEqual([]);
+    expect(box.is_packaging).toBe(true);
+    expect(ayam.is_packaging).not.toBe(true);
   });
 
   it('semua harga dan HPP berupa bilangan bulat', async () => {

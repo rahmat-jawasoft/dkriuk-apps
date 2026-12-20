@@ -1,17 +1,33 @@
-import { Banknote, Motorbike, QrCode, X, type LucideIcon } from 'lucide-react';
+import { Banknote, Minus, Motorbike, Plus, QrCode, X, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { isOjolChannel } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { OrderChannel, PaymentMethod } from '../types/models';
 import { CurrencyInput } from './CurrencyInput';
 
+export interface PackagingOption {
+  stockItemId: string;
+  name: string;
+  unit: string;
+  availableQty: number;
+}
+
+export interface PackagingSelection {
+  stockItemId: string;
+  qty: number;
+}
+
 interface CheckoutModalProps {
   total: number;
   itemCount: number;
   channel: OrderChannel;
   qrisImageData: string | null;
+  /** Stok kemasan aktif yang bisa dipilih kasir. Kosong = toko belum mencatat kemasan. */
+  packagingOptions: readonly PackagingOption[];
+  /** Rencana otomatis dari isi keranjang. */
+  defaultPackaging: readonly PackagingSelection[];
   /** Mengembalikan true jika transaksi tersimpan. cashReceived hanya berarti untuk metode Tunai. */
-  onConfirm: (paymentMethod: PaymentMethod, cashReceived: number) => Promise<boolean>;
+  onConfirm: (paymentMethod: PaymentMethod, cashReceived: number, packaging: PackagingSelection[]) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -24,21 +40,51 @@ const METHODS: { key: PaymentMethod; icon: LucideIcon }[] = [
 const QUICK_CASH = [20000, 50000, 100000];
 
 /** Bottom sheet pembayaran: Tunai (dengan kembalian), QRIS statis, atau Ojol. */
-export function CheckoutModal({ total, itemCount, channel, qrisImageData, onConfirm, onClose }: CheckoutModalProps) {
+export function CheckoutModal({
+  total,
+  itemCount,
+  channel,
+  qrisImageData,
+  packagingOptions,
+  defaultPackaging,
+  onConfirm,
+  onClose,
+}: CheckoutModalProps) {
   const titleId = useId();
   const cashFieldId = useId();
   const [method, setMethod] = useState<PaymentMethod>(isOjolChannel(channel) ? 'ojol' : 'cash');
   const [cashReceived, setCashReceived] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
+  const [isPackagingOpen, setIsPackagingOpen] = useState(false);
+  const [packagingQty, setPackagingQty] = useState<Record<string, number>>(() =>
+    Object.fromEntries(defaultPackaging.map(({ stockItemId, qty }) => [stockItemId, qty])),
+  );
 
   const cashShortfall = total - cashReceived;
   const canConfirm = method !== 'cash' || cashShortfall <= 0;
+  const selectedPackaging = packagingOptions.flatMap((option) => {
+    const qty = packagingQty[option.stockItemId] ?? 0;
+    return qty > 0 ? [{ stockItemId: option.stockItemId, qty }] : [];
+  });
+  const packagingSummary = packagingOptions
+    .filter((option) => (packagingQty[option.stockItemId] ?? 0) > 0)
+    .map((option) => `${option.name} ×${packagingQty[option.stockItemId]}`)
+    .join(', ');
+
+  function changePackagingQty(stockItemId: string, delta: number) {
+    setPackagingQty((current) => {
+      const option = packagingOptions.find((item) => item.stockItemId === stockItemId);
+      const maxQty = option ? Math.max(0, Math.floor(option.availableQty)) : 0;
+      const next = Math.min(maxQty, Math.max(0, (current[stockItemId] ?? 0) + delta));
+      return { ...current, [stockItemId]: next };
+    });
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (isBusy || !canConfirm) return;
     setIsBusy(true);
-    const isSaved = await onConfirm(method, method === 'cash' ? cashReceived : 0);
+    const isSaved = await onConfirm(method, method === 'cash' ? cashReceived : 0, selectedPackaging);
     if (!isSaved) setIsBusy(false);
   }
 
@@ -76,6 +122,64 @@ export function CheckoutModal({ total, itemCount, channel, qrisImageData, onConf
           </p>
           <p className="text-3xl font-bold tabular-nums">{formatRupiah(total)}</p>
         </div>
+
+        {packagingOptions.length > 0 && (
+          <section className="mt-4 rounded-xl border border-stone-200 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Kemasan</p>
+                <p className="text-sm text-stone-600">{packagingSummary || 'Tanpa kemasan'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPackagingOpen((open) => !open)}
+                disabled={isBusy}
+                className="min-h-11 shrink-0 rounded-xl bg-stone-100 px-4 font-semibold text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+              >
+                {isPackagingOpen ? 'Selesai' : 'Ubah'}
+              </button>
+            </div>
+            {isPackagingOpen && (
+              <ul className="mt-3 space-y-2">
+                {packagingOptions.map((option) => {
+                  const qty = packagingQty[option.stockItemId] ?? 0;
+                  const maxQty = Math.max(0, Math.floor(option.availableQty));
+                  return (
+                    <li key={option.stockItemId} className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{option.name}</p>
+                        <p className="text-xs text-stone-500">
+                          Tersisa {option.availableQty} {option.unit}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={`Kurangi ${option.name}`}
+                          onClick={() => changePackagingQty(option.stockItemId, -1)}
+                          disabled={isBusy || qty <= 0}
+                          className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                        >
+                          <Minus size={18} aria-hidden="true" />
+                        </button>
+                        <span className="w-8 text-center font-bold tabular-nums">{qty}</span>
+                        <button
+                          type="button"
+                          aria-label={`Tambah ${option.name}`}
+                          onClick={() => changePackagingQty(option.stockItemId, 1)}
+                          disabled={isBusy || qty >= maxQty}
+                          className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                        >
+                          <Plus size={18} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
 
         <fieldset className="mt-4">
           <legend className="text-sm font-semibold">Cara Bayar</legend>

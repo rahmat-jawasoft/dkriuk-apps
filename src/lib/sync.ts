@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { linkStoreToOwner, type SyncTableName } from '../db/actions';
 import { db, type PullCursor } from '../db/dexie';
 import { createCloudStore } from '../db/seed';
+import { normalizeStockCategory } from './stockCategories';
 import type { Store, SyncQueueItem } from '../types/models';
 
 /**
@@ -214,6 +215,11 @@ function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId:
   }
   const local: CloudRow = { ...row, id: row.id };
   delete local.server_updated_at;
+  // Baris cloud lama belum punya flag; turunkan dari kategori agar sama dengan migrasi di perangkat.
+  if (table === 'stock_items' && local.is_packaging == null) {
+    const kategori = normalizeStockCategory(typeof local.category_name === 'string' ? local.category_name : null);
+    if (kategori?.toLocaleLowerCase('id') === 'kemasan') local.is_packaging = true;
+  }
   // IndexedDB menyaring tanggal sebagai string UTC. Samakan +00:00 dari PostgreSQL dengan ISO ...Z dari kasir.
   for (const key of ['updated_at', 'created_at', 'opened_at', 'closed_at']) {
     if (local[key] == null) continue;

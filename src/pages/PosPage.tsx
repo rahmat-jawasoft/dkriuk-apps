@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowRight, Minus, Plus, Search, ShoppingCart, Trash, Wallet, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { CheckoutModal } from '../components/CheckoutModal';
+import { CheckoutModal, type PackagingSelection } from '../components/CheckoutModal';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { useToast } from '../components/Toast';
 import { VariantModal, type VariantSelection } from '../components/VariantModal';
@@ -12,11 +12,12 @@ import { db } from '../db/dexie';
 import {
   applyStockUsage,
   buildCartKey,
+  buildPackagingPlan,
   getAvailablePortions,
   getUnitPrice,
   isMenuSoldOut,
   isOjolChannel,
-  sumStockUsage,
+  sumIngredientUsage,
 } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
 import type { Category, MenuItem, Order, OrderChannel, PaymentMethod, StockItem } from '../types/models';
@@ -35,6 +36,7 @@ const ORDER_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   PILIHAN_TIDAK_VALID: 'Pilihan potongan atau sambal sudah berubah. Hapus lalu pilih lagi.',
   UANG_KURANG: 'Uang yang diterima masih kurang.',
   KERANJANG_KOSONG: 'Keranjang masih kosong.',
+  KEMASAN_TIDAK_VALID: 'Pilihan kemasan sudah berubah. Buka Ubah lalu pilih lagi.',
 };
 
 /** Satu baris keranjang. Harga tidak disimpan di sini: dihitung dari menu dan saluran yang sedang dipilih. */
@@ -315,9 +317,28 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     () =>
       applyStockUsage(
         stockById,
-        sumStockUsage(pricedLines.map((line) => ({ qty: line.qty, stock_links: line.menu.stock_links }))),
+        sumIngredientUsage(pricedLines.map((line) => ({ qty: line.qty, stock_links: line.menu.stock_links })), stockById),
       ),
     [stockById, pricedLines],
+  );
+
+  // Kemasan dipilih kasir saat checkout, jadi stoknya tidak membatasi isi keranjang.
+  const packagingOptions = useMemo(
+    () =>
+      stockItems
+        .filter((stock) => stock.is_active && stock.is_packaging === true)
+        .map((stock) => ({
+          stockItemId: stock.id,
+          name: stock.name,
+          unit: stock.unit,
+          availableQty: stock.current_qty,
+        })),
+    [stockItems],
+  );
+  const defaultPackaging = useMemo(
+    () => buildPackagingPlan(pricedLines.map((line) => ({ qty: line.qty, stock_links: line.menu.stock_links })), stockById)
+      .map(({ stock_item_id, qty }) => ({ stockItemId: stock_item_id, qty })),
+    [pricedLines, stockById],
   );
 
   const totalItems = pricedLines.reduce((sum, line) => sum + line.qty, 0);
@@ -388,13 +409,18 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     );
   }
 
-  async function handleConfirmPayment(paymentMethod: PaymentMethod, cashReceived: number): Promise<boolean> {
+  async function handleConfirmPayment(
+    paymentMethod: PaymentMethod,
+    cashReceived: number,
+    packaging: PackagingSelection[],
+  ): Promise<boolean> {
     try {
       const order = await completeOrder({
         storeId: store.id,
         channel,
         paymentMethod,
         cashReceived,
+        packaging,
         cashierName: activeStaff?.name ?? '-',
         lines: pricedLines.map((line) => ({
           menuItemId: line.menuItemId,
@@ -613,6 +639,8 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           itemCount={totalItems}
           channel={channel}
           qrisImageData={store.qris_image_data}
+          packagingOptions={packagingOptions}
+          defaultPackaging={defaultPackaging}
           onConfirm={handleConfirmPayment}
           onClose={() => setIsCheckoutOpen(false)}
         />

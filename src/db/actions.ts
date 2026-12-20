@@ -1,5 +1,6 @@
 import {
   buildCartKey,
+  buildPackagingPlan,
   buildOrderNumber,
   calculateCashDiff,
   calculateExpectedDrawerCash,
@@ -7,6 +8,7 @@ import {
   getUnitHpp,
   getUnitPrice,
   roundQty,
+  sumIngredientUsage,
   sumStockUsage,
 } from '../lib/calculations';
 import { DEFAULT_CASHIER_PIN, DEFAULT_OWNER_PIN, hashPin, isValidPinFormat, verifyPin } from '../lib/crypto';
@@ -64,6 +66,7 @@ export type ActionErrorCode =
   | 'PESANAN_TIDAK_DITEMUKAN'
   | 'PESANAN_SUDAH_DIBATALKAN'
   | 'ALASAN_KOSONG'
+  | 'KEMASAN_TIDAK_VALID'
   | 'TOKO_SUDAH_TERHUBUNG';
 
 /** Error dari aturan bisnis. `code` (sama dengan `message`) dipakai halaman untuk memilih pesan ke pengguna. */
@@ -252,14 +255,48 @@ export interface OrderLineInput {
   qty: number;
 }
 
+export interface PackagingInput {
+  stockItemId: string;
+  /** Bilangan bulat >= 0; 0 berarti kemasan ini tidak dipakai. */
+  qty: number;
+}
+
 export interface CompleteOrderInput {
   storeId: string;
   channel: OrderChannel;
   paymentMethod: PaymentMethod;
   lines: OrderLineInput[];
+  /** Pilihan kemasan kasir. Tanpa ini, dipakai rencana otomatis dari resep menu. */
+  packaging?: readonly PackagingInput[];
   /** Uang yang diterima dari pembeli. Hanya dipakai jika paymentMethod 'cash'. */
   cashReceived?: number;
   cashierName: string;
+}
+
+/**
+ * Kemasan yang dipakai: pilihan kasir, atau rencana otomatis bila kasir tidak mengubah apa pun.
+ * Hanya stok kemasan aktif yang boleh dipilih. Salinan ini yang disimpan di order untuk void.
+ */
+function resolvePackaging(
+  selection: readonly PackagingInput[] | undefined,
+  items: readonly OrderLineItem[],
+  stockById: ReadonlyMap<string, StockItem>,
+  storeId: string,
+): MenuStockLink[] {
+  if (selection === undefined) return buildPackagingPlan(items, stockById);
+
+  const merged = new Map<string, number>();
+  for (const entry of selection) {
+    const stock = stockById.get(entry.stockItemId);
+    if (!Number.isSafeInteger(entry.qty) || entry.qty < 0 ||
+        !stock || stock.store_id !== storeId || !stock.is_active || stock.is_packaging !== true) {
+      throw new ActionError('KEMASAN_TIDAK_VALID');
+    }
+    if (entry.qty > 0) merged.set(entry.stockItemId, (merged.get(entry.stockItemId) ?? 0) + entry.qty);
+  }
+  return [...merged]
+    .sort(([a], [b]) => a.localeCompare(b, 'id'))
+    .map(([stock_item_id, qty]) => ({ stock_item_id, qty }));
 }
 
 function resolveVariant(menu: MenuItem, variantName: string | null): MenuVariantOption | null {
@@ -331,7 +368,17 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
         stock_links: menu.stock_links.map((link) => ({ ...link })),
       });
     }
-    const items = [...itemsByKey.values()];
+    const stockById = new Map(
+      (await db.stock_items.where('store_id').equals(input.storeId).toArray()).map((stock) => [stock.id, stock]),
+    );
+    const packagingUsed = resolvePackaging(input.packaging, [...itemsByKey.values()], stockById, input.storeId);
+    // Link kemasan pada resep hanya dipakai untuk rencana default. Pemakaian aslinya ada di packaging_used,
+    // jadi link item sengaja disimpan tanpa kemasan agar void tidak mengembalikan dua kali.
+    const items = [...itemsByKey.values()].map((item) => ({
+      ...item,
+      stock_links: item.stock_links.filter(
+        (link) => stockById.get(link.stock_item_id)?.is_packaging !== true),
+    }));
     const totalRevenue = items.reduce((sum, item) => sum + item.subtotal_revenue, 0);
     const totalHpp = items.reduce((sum, item) => sum + item.subtotal_hpp, 0);
 
@@ -359,6 +406,7 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
       channel: input.channel,
       payment_method: input.paymentMethod,
       items,
+      packaging_used: packagingUsed,
       total_revenue: totalRevenue,
       total_hpp: totalHpp,
       commission_amount: getCommissionAmount(input.channel, totalRevenue, store),
@@ -372,8 +420,12 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
     };
 
     // Satu StockMovement per stok yang terpakai. Stok tidak boleh menjadi minus.
-    for (const [stockItemId, usedQty] of sumStockUsage(items)) {
-      const stock = await db.stock_items.get(stockItemId);
+    const usage = sumIngredientUsage(items, stockById);
+    for (const link of packagingUsed) {
+      usage.set(link.stock_item_id, roundQty((usage.get(link.stock_item_id) ?? 0) + link.qty));
+    }
+    for (const [stockItemId, usedQty] of usage) {
+      const stock = stockById.get(stockItemId);
       if (!stock || !stock.is_active || stock.current_qty + 1e-9 < usedQty) {
         throw new ActionError('STOK_TIDAK_CUKUP');
       }
@@ -468,6 +520,8 @@ export interface SaveStockItemInput {
   /** Hanya untuk bahan baru; dicatat sebagai StockMovement 'restock' bercatatan "Stok awal". */
   initialQty?: number;
   isActive?: boolean;
+  /** true untuk kemasan/plastik yang dipilih kasir saat checkout. undefined saat edit: pertahankan nilai sebelumnya. */
+  isPackaging?: boolean;
 }
 
 /** Tambah bahan stok baru atau ubah nama, satuan, batas peringatan, dan status aktifnya. Jumlah stok tidak diubah di sini. */
@@ -494,6 +548,7 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
         unit,
         min_alert_qty: roundQty(input.minAlertQty),
         is_active: input.isActive ?? existing.is_active,
+        is_packaging: input.isPackaging ?? existing.is_packaging ?? false,
         updated_at: now,
       };
       await db.stock_items.put(updated);
@@ -510,6 +565,7 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       current_qty: roundQty(initialQty),
       min_alert_qty: roundQty(input.minAlertQty),
       is_active: input.isActive ?? true,
+      is_packaging: input.isPackaging ?? false,
       updated_at: now,
     };
     await db.stock_items.add(created);
@@ -794,8 +850,8 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
 /**
  * Batalkan Pesanan (Void). Dalam satu transaksi: order menjadi 'voided' (tidak dihapus, tetap terlihat di riwayat),
  * stok dikembalikan, dan tiap stok mendapat satu StockMovement 'void_restore' bercatatan nomor order.
- * Stok dikembalikan memakai stock_links yang TERSIMPAN di tiap item order, bukan dari menu saat ini,
- * jadi mengubah resep menu setelah penjualan tidak membuat stok yang kembali menjadi salah.
+ * Stok dikembalikan memakai stock_links yang TERSIMPAN di tiap item order (bahan baku) dan packaging_used
+ * (kemasan pilihan kasir), bukan dari menu saat ini, jadi mengubah resep setelah penjualan tidak membuat stok salah.
  * Uang laci shift yang sudah ditutup tidak diubah; itu ditangani pemilik secara manual.
  */
 export async function voidOrder(orderId: string, voidReason: string): Promise<Order> {
@@ -811,6 +867,11 @@ export async function voidOrder(orderId: string, voidReason: string): Promise<Or
     const voided: Order = { ...order, status: 'voided', void_reason: reason, updated_at: now };
 
     const usage = sumStockUsage(order.items.map((item) => ({ qty: item.qty, stock_links: item.stock_links ?? [] })));
+    // Order baru menyimpan link bahan tanpa kemasan: kemasan dikembalikan dari packaging_used.
+    // Order lama tidak punya field itu, jadi link penuhnya sudah mencakup kemasan.
+    for (const link of order.packaging_used ?? []) {
+      usage.set(link.stock_item_id, roundQty((usage.get(link.stock_item_id) ?? 0) + link.qty));
+    }
     for (const [stockItemId, usedQty] of usage) {
       const stock = await db.stock_items.get(stockItemId);
       // Bahan stok tidak pernah dihapus (soft-delete), tapi cadangan lama bisa saja tidak memuatnya.

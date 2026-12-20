@@ -734,6 +734,7 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
   const [minText, setMinText] = useState(stock ? qtyToInput(stock.min_alert_qty) : '10');
   const [initialText, setInitialText] = useState('0');
   const [isActive, setIsActive] = useState(stock?.is_active ?? true);
+  const [isPackaging, setIsPackaging] = useState(stock?.is_packaging ?? false);
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
@@ -750,7 +751,17 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
     setIsBusy(true);
     setError('');
     try {
-      const saved = await saveStockItem({ storeId: store.id, stockItemId: stock?.id, name, categoryName, unit, minAlertQty, initialQty, isActive });
+      const saved = await saveStockItem({
+        storeId: store.id,
+        stockItemId: stock?.id,
+        name,
+        categoryName,
+        unit,
+        minAlertQty,
+        initialQty,
+        isActive,
+        isPackaging,
+      });
       showToast(`Bahan "${saved.name}" tersimpan`);
       onClose();
     } catch (cause) {
@@ -832,6 +843,21 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
       />
       <p className={HINT}>Muncul tanda "Menipis" jika stok sudah sama atau di bawah angka ini.</p>
 
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+        <input
+          type="checkbox"
+          checked={isPackaging}
+          onChange={(event) => setIsPackaging(event.target.checked)}
+          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-600"
+        />
+        <span>
+          <span className="block font-semibold">Kemasan / plastik</span>
+          <span className="block text-sm text-stone-600">
+            Kasir bisa memilih kemasan ini saat pembayaran. Pemakaiannya tidak dihitung per porsi otomatis.
+          </span>
+        </span>
+      </label>
+
       {stock && (
         <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
           <input
@@ -843,7 +869,9 @@ function StockFormSheet({ stock, categoryNames, onClose }: { stock: StockItem | 
           <span>
             <span className="block font-semibold">Bahan masih dipakai</span>
             <span className="block text-sm text-stone-600">
-              Jika centang dihilangkan, menu yang memakai bahan ini akan tampil "Habis" di Kasir.
+              {isPackaging
+                ? 'Jika centang dihilangkan, kemasan ini tidak bisa dipilih kasir saat pembayaran.'
+                : 'Jika centang dihilangkan, menu yang memakai bahan ini akan tampil "Habis" di Kasir.'}
             </span>
           </span>
         </label>
@@ -1013,7 +1041,14 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
             return (
               <li key={stock.id} className={`${CARD} ${stock.is_active ? '' : 'opacity-60'}`}>
                 <div className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 font-semibold break-words">{stock.name}</p>
+                  <p className="min-w-0 font-semibold break-words">
+                    {stock.name}
+                    {stock.is_packaging === true && (
+                      <span className="ml-2 rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">
+                        Kemasan
+                      </span>
+                    )}
+                  </p>
                   {badge && (
                     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${badge.style}`}>{badge.text}</span>
                   )}

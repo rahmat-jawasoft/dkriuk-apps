@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { MenuItem, MenuVariantOption, Store } from '../types/models';
 import {
   applyStockUsage,
+  buildPackagingPlan,
   roundQty,
+  sumIngredientUsage,
+  sumPackagingUsage,
   sumStockUsage,
   buildCartKey,
   buildOrderNumber,
@@ -114,6 +117,44 @@ describe('getAvailablePortions', () => {
     expect(
       isMenuSoldOut({ stock_links: [{ stock_item_id: 'tidak-ada', qty: 1 }], is_available: true }, stock),
     ).toBe(true);
+  });
+});
+
+describe('pemakaian kemasan', () => {
+  const stock = new Map([
+    ['ayam', { current_qty: 5, is_active: true }],
+    ['box', { current_qty: 2, is_active: true, is_packaging: true }],
+    ['kresek', { current_qty: 1, is_active: false, is_packaging: true }],
+  ]);
+  const paketNasi = {
+    stock_links: [
+      { stock_item_id: 'ayam', qty: 1 },
+      { stock_item_id: 'box', qty: 1 },
+    ],
+  };
+
+  it('getAvailablePortions tidak dibatasi stok kemasan yang bisa diganti kasir', () => {
+    expect(getAvailablePortions(paketNasi, stock)).toBe(5);
+  });
+
+  it('sumIngredientUsage hanya menjumlahkan bahan baku', () => {
+    const usage = sumIngredientUsage([{ qty: 3, stock_links: paketNasi.stock_links }], stock);
+    expect([...usage]).toEqual([['ayam', 3]]);
+  });
+
+  it('sumPackagingUsage hanya kemasan aktif', () => {
+    const lines = [
+      { qty: 3, stock_links: paketNasi.stock_links },
+      { qty: 2, stock_links: [{ stock_item_id: 'kresek', qty: 1 }] },
+    ];
+    expect([...sumPackagingUsage(lines, stock)]).toEqual([['box', 3]]);
+  });
+
+  it('buildPackagingPlan menghasilkan rencana kemasan dari keranjang', () => {
+    expect(buildPackagingPlan([{ qty: 3, stock_links: paketNasi.stock_links }], stock)).toEqual([
+      { stock_item_id: 'box', qty: 3 },
+    ]);
+    expect(buildPackagingPlan([{ qty: 1, stock_links: [{ stock_item_id: 'ayam', qty: 1 }] }], stock)).toEqual([]);
   });
 });
 

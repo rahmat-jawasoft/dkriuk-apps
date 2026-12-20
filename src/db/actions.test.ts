@@ -1183,3 +1183,188 @@ describe('voidOrder', () => {
     expect(second.order_number).toBe(first.order_number.replace(/001$/, '002'));
   });
 });
+
+describe('pilihan kemasan saat checkout', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+  const toko: Store = {
+    id: STORE_ID,
+    owner_user_id: 'local',
+    name: 'Toko Uji',
+    address: '',
+    phone: '',
+    qris_image_data: null,
+    ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+    updated_at: NOW,
+  };
+  const stok = (id: string, name: string, current_qty: number, is_packaging?: boolean): StockItem => ({
+    id,
+    store_id: STORE_ID,
+    name,
+    unit: 'pcs',
+    current_qty,
+    min_alert_qty: 5,
+    is_active: true,
+    ...(is_packaging === undefined ? {} : { is_packaging }),
+    updated_at: NOW,
+  });
+  const paketNasi: MenuItem = {
+    id: 'paket-nasi',
+    store_id: STORE_ID,
+    category_id: 'kategori-1',
+    name: 'Paket Nasi Ayam',
+    price_direct: 15000,
+    price_ojol: 15000,
+    hpp: 9000,
+    variants: [],
+    sambal_options: [],
+    stock_links: [
+      { stock_item_id: 'ayam', qty: 1 },
+      { stock_item_id: 'box', qty: 1 },
+    ],
+    is_available: true,
+    updated_at: NOW,
+  };
+  const barisPaket: OrderLineInput = {
+    menuItemId: 'paket-nasi',
+    variantName: null,
+    sambalOption: null,
+    note: '',
+    qty: 2,
+  };
+  const pesan = (packaging?: { stockItemId: string; qty: number }[]) =>
+    completeOrder({
+      storeId: STORE_ID,
+      channel: 'takeaway',
+      paymentMethod: 'qris',
+      cashierName: 'Budi',
+      lines: [barisPaket],
+      ...(packaging === undefined ? {} : { packaging }),
+    });
+  const sisa = async (id: string) => (await db.stock_items.get(id))?.current_qty;
+
+  beforeEach(async () => {
+    await db.stores.add(toko);
+    await db.stock_items.bulkAdd([
+      stok('ayam', 'Potongan Ayam', 50),
+      stok('box', 'Box Nasi', 50, true),
+      stok('karton', 'Box Besar', 5, true),
+    ]);
+    await db.menu_items.add(paketNasi);
+    await bukaKasir();
+  });
+
+  it('kemasan pilihan kasir menggantikan resep: box tidak terpakai, karton terpakai', async () => {
+    const order = await pesan([{ stockItemId: 'karton', qty: 1 }]);
+
+    expect(await sisa('ayam')).toBe(48); // bahan baku tetap otomatis
+    expect(await sisa('box')).toBe(50); // resep tidak dipakai untuk kemasan
+    expect(await sisa('karton')).toBe(4);
+    expect(order.packaging_used).toEqual([{ stock_item_id: 'karton', qty: 1 }]);
+    expect(order.items[0].stock_links).toEqual([{ stock_item_id: 'ayam', qty: 1 }]);
+    expect(await db.stock_movements.where('stock_item_id').equals('box').count()).toBe(0);
+  });
+
+  it('tanpa pilihan, kemasan memakai rencana otomatis dari resep', async () => {
+    const order = await pesan();
+
+    expect(await sisa('ayam')).toBe(48);
+    expect(await sisa('box')).toBe(48);
+    expect(order.packaging_used).toEqual([{ stock_item_id: 'box', qty: 2 }]);
+  });
+
+  it('stok yang bukan kemasan ditolak', async () => {
+    await expect(pesan([{ stockItemId: 'ayam', qty: 1 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });
+    expect(await sisa('ayam')).toBe(50);
+    expect(await db.orders.count()).toBe(0);
+  });
+
+  it('kemasan milik toko lain ditolak dan tidak terpakai', async () => {
+    await db.stock_items.add({ ...stok('karton-lain', 'Karton Toko Lain', 5, true), store_id: 'toko-lain' });
+
+    await expect(pesan([{ stockItemId: 'karton-lain', qty: 1 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });
+
+    expect(await sisa('karton-lain')).toBe(5);
+    expect(await db.orders.count()).toBe(0);
+    expect(await db.sync_queue.where('record_id').equals('karton-lain').count()).toBe(0);
+  });
+
+  it('jumlah kemasan negatif atau pecahan ditolak', async () => {
+    await expect(pesan([{ stockItemId: 'karton', qty: -1 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });
+    await expect(pesan([{ stockItemId: 'karton', qty: 1.5 }])).rejects.toMatchObject({ code: 'KEMASAN_TIDAK_VALID' });
+    expect(await sisa('karton')).toBe(5);
+  });
+
+  it('pilihan kemasan melebihi stok -> STOK_TIDAK_CUKUP, tidak ada yang tersimpan', async () => {
+    await expect(pesan([{ stockItemId: 'karton', qty: 6 }])).rejects.toMatchObject({ code: 'STOK_TIDAK_CUKUP' });
+
+    expect(await sisa('ayam')).toBe(50);
+    expect(await sisa('karton')).toBe(5);
+    expect(await db.orders.count()).toBe(0);
+    expect(await db.stock_movements.count()).toBe(0);
+  });
+
+  it('void mengembalikan kemasan sesuai pilihan kasir, bukan resep', async () => {
+    const order = await pesan([{ stockItemId: 'karton', qty: 1 }]);
+    await voidOrder(order.id, 'Salah bungkus');
+
+    expect(await sisa('ayam')).toBe(50);
+    expect(await sisa('box')).toBe(50);
+    expect(await sisa('karton')).toBe(5);
+    const kartonMovement = await db.stock_movements.where('stock_item_id').equals('karton').toArray();
+    expect(kartonMovement.map((m) => m.reason).sort()).toEqual(['sale', 'void_restore']);
+  });
+
+  it('void order lama tanpa packaging_used tetap mengembalikan semua link resep', async () => {
+    const orderLama = makeOrder({
+      shift_id: (await getOpenShift(STORE_ID))!.id,
+      payment_method: 'qris',
+      total_revenue: 30000,
+      items: [{
+        cart_key: 'lama',
+        menu_item_id: paketNasi.id,
+        name: paketNasi.name,
+        variant_name: null,
+        sambal_option: null,
+        note: '',
+        qty: 2,
+        unit_price: 15000,
+        unit_hpp: 9000,
+        subtotal_revenue: 30000,
+        subtotal_hpp: 18000,
+        stock_links: [{ stock_item_id: 'ayam', qty: 1 }, { stock_item_id: 'box', qty: 1 }],
+      }],
+    });
+    await db.orders.add(orderLama);
+    await db.stock_items.put({ ...(await db.stock_items.get('ayam'))!, current_qty: 48 });
+    await db.stock_items.put({ ...(await db.stock_items.get('box'))!, current_qty: 48 });
+
+    await voidOrder(orderLama.id, 'Order lama');
+
+    expect(await sisa('ayam')).toBe(50);
+    expect(await sisa('box')).toBe(50);
+  });
+
+  it('saveStockItem menyimpan penanda kemasan saat tambah dan saat edit', async () => {
+    const dibuat = await saveStockItem({
+      storeId: STORE_ID,
+      name: 'Plastik Kecil',
+      categoryName: 'Kemasan',
+      unit: 'pcs',
+      minAlertQty: 10,
+      initialQty: 20,
+      isPackaging: true,
+    });
+    expect(dibuat.is_packaging).toBe(true);
+    expect((await db.stock_items.get(dibuat.id))?.is_packaging).toBe(true);
+
+    const diedit = await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: dibuat.id,
+      name: 'Kantong Plastik',
+      unit: 'pcs',
+      minAlertQty: 10,
+      isPackaging: false,
+    });
+    expect(diedit.is_packaging).toBe(false);
+  });
+});

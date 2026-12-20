@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { normalizeStockCategory } from '../lib/stockCategories';
 import type {
   Category,
   Expense,
@@ -47,6 +48,22 @@ export class AppDatabase extends Dexie {
       sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
     });
     this.version(2).stores({ pull_cursors: '[store_id+table_name], store_id' });
+    this.version(3).stores({
+      stores: 'id, owner_user_id, updated_at',
+      staff_pins: 'id, store_id, role, updated_at',
+      categories: 'id, store_id, sort_order, updated_at',
+      menu_items: 'id, store_id, category_id, updated_at',
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+      shifts: 'id, store_id, status, opened_at, updated_at',
+      orders: 'id, store_id, shift_id, status, created_at, updated_at',
+      expenses: 'id, store_id, shift_id, category, created_at, updated_at',
+      sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
+      pull_cursors: '[store_id+table_name], store_id',
+    }).upgrade((tx) => tx.table('stock_items').toCollection().modify((stock: StockItem) => {
+      // Data lama belum punya flag; kategori "Kemasan" adalah satu-satunya penanda yang tersedia.
+      stock.is_packaging = normalizeStockCategory(stock.category_name)?.toLocaleLowerCase('id') === 'kemasan';
+    }));
   }
 }
 

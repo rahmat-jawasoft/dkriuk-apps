@@ -438,6 +438,16 @@ describe('openCloudStoreOnEmptyDevice', () => {
     return { store, remote };
   }
 
+  it('stok cloud lama tanpa is_packaging dianggap kemasan jika kategorinya Kemasan', async () => {
+    const { remote } = await populatedCloud();
+    const box = [...(remote.tables.get('stock_items')?.values() ?? [])].find((row) => row.name === 'Box Nasi')!;
+    delete box.is_packaging;
+
+    await openCloudStoreOnEmptyDevice(remote, USER_ID);
+
+    expect((await db.stock_items.get(String(box.id)))?.is_packaging).toBe(true);
+  });
+
   it('mengambil lebih dari 1.000 baris dan menormalkan tanggal server untuk laporan lokal', async () => {
     const { store, remote } = await populatedCloud();
     const date = '2026-12-10T22:00:00+07:00';

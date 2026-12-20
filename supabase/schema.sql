@@ -75,6 +75,9 @@ create table if not exists public.stock_items (
 
 -- Berlaku juga untuk toko yang sudah berjalan; stok lama tetap valid tanpa kategori.
 alter table public.stock_items add column if not exists category_name varchar(40);
+-- Kemasan dipilih kasir saat checkout. Kolom sengaja nullable: baris lama diturunkan dari kategori
+-- "Kemasan" saat ditarik kasir, sehingga pilihan false yang dibuat pengguna tidak ditimpa ulang.
+alter table public.stock_items add column if not exists is_packaging boolean;
 
 create table if not exists public.menu_items (
   id uuid primary key,
@@ -118,6 +121,8 @@ create table if not exists public.orders (
   channel text not null check (channel in ('dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood')),
   payment_method text not null check (payment_method in ('cash', 'qris', 'ojol')),
   items jsonb not null default '[]'::jsonb,
+  -- Kemasan yang benar-benar dipakai; order lama memakai stock_links penuh pada item.
+  packaging_used jsonb not null default '[]'::jsonb,
   total_revenue bigint not null,
   total_hpp bigint not null,
   commission_amount bigint not null default 0,
@@ -130,6 +135,8 @@ create table if not exists public.orders (
   updated_at timestamptz not null,
   server_updated_at timestamptz not null default now()
 );
+-- Berlaku juga untuk toko yang sudah berjalan.
+alter table public.orders add column if not exists packaging_used jsonb not null default '[]'::jsonb;
 
 create table if not exists public.expenses (
   id uuid primary key,

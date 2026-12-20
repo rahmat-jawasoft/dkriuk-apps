@@ -68,6 +68,7 @@ export interface StockItem {
   store_id: string;
   name: string;                   // Contoh: "Ayam Potong Segar", "Tepung Bumbu (kg)", "Box Nasi"
   category_name?: string | null;  // Tidak ada pada stok/cadangan lama; terpisah dari kategori menu.
+  is_packaging?: boolean;         // Kemasan/plastik: dipilih kasir saat checkout, bukan dipotong otomatis per porsi. Tidak ada pada data lama.
   unit: string;                   // "potong" | "ekor" | "kg" | "gram" | "pcs"
   current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
   min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty
@@ -98,7 +99,7 @@ export interface OrderLineItem {
   unit_hpp: number;               // HPP satuan saat transaksi terjadi
   subtotal_revenue: number;       // qty * unit_price
   subtotal_hpp: number;           // qty * unit_hpp
-  stock_links: MenuStockLink[];   // Salinan menu.stock_links saat transaksi; dipakai untuk mengembalikan stok saat void
+  stock_links: MenuStockLink[];   // Salinan link BAHAN BAKU saat transaksi; kemasan tercatat di order.packaging_used
 }
 
 export interface Shift {
@@ -125,6 +126,8 @@ export interface Order {
   channel: OrderChannel;
   payment_method: PaymentMethod;
   items: OrderLineItem[];
+  /** Kemasan yang benar-benar dipakai (pilihan kasir). Tidak ada pada order lama; void tetap memakai stock_links penuh. */
+  packaging_used?: MenuStockLink[];
   total_revenue: number;
   total_hpp: number;
   commission_amount: number;      // Potongan komisi ojol dalam rupiah (integer). 0 untuk dine_in & takeaway

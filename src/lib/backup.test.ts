@@ -101,6 +101,21 @@ describe('importBackup', () => {
     expect(new Set(queue.map((row) => `${row.table_name}:${row.record_id}`)).size).toBe(totalRecords);
   });
 
+  it('cadangan lama tanpa is_packaging memulihkan penanda dari kategori Kemasan', async () => {
+    await buatTokoBerisi();
+    const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;
+    const box = backup.tables.stock_items.find((item) => item.name === 'Box Nasi')!;
+    const ayam = backup.tables.stock_items.find((item) => item.name === 'Potongan Ayam')!;
+    delete box.is_packaging;
+    delete ayam.is_packaging;
+
+    await clearDatabase();
+    await importBackup(asFile(backup));
+
+    expect((await db.stock_items.get(box.id))?.is_packaging).toBe(true);
+    expect((await db.stock_items.get(ayam.id))?.is_packaging).not.toBe(true);
+  });
+
   it('file dengan version 2 ditolak dan data yang ada tidak berubah', async () => {
     await buatTokoBerisi();
     const before = await tableCounts();

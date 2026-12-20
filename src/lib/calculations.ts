@@ -61,9 +61,11 @@ export function getCommissionAmount(
 /** Rumus 5: jumlah porsi yang masih bisa dijual. null = menu tidak melacak stok. */
 export function getAvailablePortions(
   menu: Pick<MenuItem, 'stock_links'>,
-  stockItemsById: ReadonlyMap<string, Pick<StockItem, 'current_qty' | 'is_active'>>,
+  stockItemsById: ReadonlyMap<string, Pick<StockItem, 'current_qty' | 'is_active' | 'is_packaging'>>,
 ): number | null {
-  const links = menu.stock_links.filter((link) => link.qty > 0);
+  // Kemasan bisa diganti/dikosongkan kasir saat checkout, jadi tidak membatasi jumlah porsi.
+  const links = menu.stock_links.filter((link) =>
+    link.qty > 0 && stockItemsById.get(link.stock_item_id)?.is_packaging !== true);
   if (links.length === 0) return null;
 
   let portions = Number.POSITIVE_INFINITY;
@@ -92,6 +94,44 @@ export function sumStockUsage(
     }
   }
   return usage;
+}
+
+/** Stok yang dipakai sebagai bahan baku (kemasan dikecualikan karena dipilih saat checkout). */
+export function sumIngredientUsage(
+  lines: readonly { qty: number; stock_links: readonly MenuStockLink[] }[],
+  stockItemsById: ReadonlyMap<string, Pick<StockItem, 'is_packaging'>>,
+): Map<string, number> {
+  return sumStockUsage(lines.map((line) => ({
+    qty: line.qty,
+    stock_links: line.stock_links.filter(
+      (link) => stockItemsById.get(link.stock_item_id)?.is_packaging !== true),
+  })));
+}
+
+/** Pemakaian kemasan aktif dari resep; dipakai sebagai rencana default di kasir. */
+export function sumPackagingUsage(
+  lines: readonly { qty: number; stock_links: readonly MenuStockLink[] }[],
+  stockItemsById: ReadonlyMap<string, Pick<StockItem, 'is_active' | 'is_packaging'>>,
+): Map<string, number> {
+  const usage = new Map<string, number>();
+  for (const line of lines) {
+    for (const link of line.stock_links) {
+      const stock = stockItemsById.get(link.stock_item_id);
+      if (link.qty <= 0 || !stock || stock.is_active === false || stock.is_packaging !== true) continue;
+      usage.set(link.stock_item_id, roundQty((usage.get(link.stock_item_id) ?? 0) + line.qty * link.qty));
+    }
+  }
+  return usage;
+}
+
+/** Rencana kemasan otomatis dari keranjang, dalam urutan id yang stabil. */
+export function buildPackagingPlan(
+  lines: readonly { qty: number; stock_links: readonly MenuStockLink[] }[],
+  stockItemsById: ReadonlyMap<string, Pick<StockItem, 'is_active' | 'is_packaging'>>,
+): MenuStockLink[] {
+  return [...sumPackagingUsage(lines, stockItemsById)]
+    .sort(([a], [b]) => a.localeCompare(b, 'id'))
+    .map(([stock_item_id, qty]) => ({ stock_item_id, qty }));
 }
 
 /** Salinan daftar stok dengan current_qty dikurangi pemakaian (mis. isi keranjang yang belum dibayar). */
