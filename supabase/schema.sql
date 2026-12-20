@@ -35,9 +35,12 @@ create table if not exists public.stores (
   phone text not null default '',
   qris_image_data text,
   ojol_commission_percent jsonb not null default '{"gofood": 0, "grabfood": 0, "shopeefood": 0}'::jsonb,
+  -- Bahan stok yang berkurang tiap "Saus Lebih": {"stock_item_id": "...", "qty": 1} atau null.
+  extra_sauce_stock jsonb,
   updated_at timestamptz not null,
   server_updated_at timestamptz not null default now()
 );
+alter table public.stores add column if not exists extra_sauce_stock jsonb;
 
 create table if not exists public.staff_pins (
   id uuid primary key,
@@ -123,6 +126,8 @@ create table if not exists public.orders (
   items jsonb not null default '[]'::jsonb,
   -- Kemasan yang benar-benar dipakai; order lama memakai stock_links penuh pada item.
   packaging_used jsonb not null default '[]'::jsonb,
+  extra_sauce boolean not null default false,
+  extra_sauce_used jsonb,
   total_revenue bigint not null,
   total_hpp bigint not null,
   commission_amount bigint not null default 0,
@@ -137,6 +142,8 @@ create table if not exists public.orders (
 );
 -- Berlaku juga untuk toko yang sudah berjalan.
 alter table public.orders add column if not exists packaging_used jsonb not null default '[]'::jsonb;
+alter table public.orders add column if not exists extra_sauce boolean not null default false;
+alter table public.orders add column if not exists extra_sauce_used jsonb;
 
 create table if not exists public.expenses (
   id uuid primary key,

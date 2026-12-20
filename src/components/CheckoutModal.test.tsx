@@ -51,6 +51,13 @@ describe('pilihan kemasan di sheet pembayaran', () => {
     ]);
   });
 
+  it('menampilkan tombol Saus Lebih yang bisa dinyalakan/dimatikan', () => {
+    const html = renderToStaticMarkup(<CheckoutModal {...props} packagingOptions={[]} defaultPackaging={[]} />);
+
+    expect(html).toContain('Saus Lebih');
+    expect(html).toContain('aria-pressed="false"');
+  });
+
   it('menyembunyikan bagian kemasan bila belum ada stok kemasan', () => {
     const html = renderToStaticMarkup(<CheckoutModal {...props} packagingOptions={[]} defaultPackaging={[]} />);
 

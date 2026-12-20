@@ -55,6 +55,11 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
               Pesanan Dibatalkan
             </p>
           )}
+          {order.extra_sauce === true && (
+            <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1 text-center text-sm font-bold text-amber-800">
+              Saus Lebih
+            </p>
+          )}
           <dl className="mt-2 space-y-0.5 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-stone-600">No. Pesanan</dt>

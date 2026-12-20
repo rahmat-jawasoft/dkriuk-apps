@@ -18,13 +18,14 @@ import {
   type BackupFile,
 } from '../lib/backup';
 import { logoutCloudStore } from '../lib/deviceLogout';
-import { formatTanggal } from '../lib/format';
+import { formatQty, formatTanggal } from '../lib/format';
 import { compressQrisImage, QRIS_ERROR_MESSAGES, QrisImageError } from '../lib/image';
 import { isCloudConfigured, PASSWORD_RESET_PATH, supabase, type CloudUser } from '../lib/supabase';
 import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, connectLocalStoreToCloud, createSupabaseRemote } from '../lib/sync';
-import type { OjolChannel, StaffPin, StaffRole } from '../types/models';
+import type { OjolChannel, StaffPin, StaffRole, StockItem } from '../types/models';
 
 const NO_STAFF: StaffPin[] = [];
+const NO_STOCK: StockItem[] = [];
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
@@ -56,6 +57,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   PIN_TIDAK_VALID: 'PIN harus 4 sampai 6 angka.',
   PIN_TERLALU_MUDAH: 'PIN 1234 dan 0000 adalah PIN bawaan yang diketahui semua orang. Pakai PIN lain.',
   PIN_SUDAH_DIPAKAI: 'PIN ini sudah dipakai staf lain. Pakai PIN lain.',
+  STOK_SAUS_TIDAK_VALID: 'Bahan stok saus tidak valid atau sudah tidak aktif.',
   PEMILIK_TERAKHIR: 'Harus ada minimal satu Pemilik yang aktif.',
   STAF_TIDAK_DITEMUKAN: 'Staf tidak ditemukan.',
 };
@@ -337,6 +339,115 @@ function QrisCard() {
       </div>
       <p className={HINT}>Hanya foto JPG, PNG, atau WEBP, maksimal 5 MB.</p>
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Saus Lebih
+// ---------------------------------------------------------------------------
+
+function ExtraSauceCard() {
+  const { store } = useSession();
+  const { showToast } = useToast();
+  const stockFieldId = useId();
+  const qtyFieldId = useId();
+  const stockItems = useLiveQuery(
+    () => db.stock_items.where('store_id').equals(store.id).toArray(),
+    [store.id],
+    NO_STOCK,
+  );
+  const sauceOptions = stockItems
+    .filter((stock) => stock.is_active && stock.is_packaging !== true)
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+
+  const [stockItemId, setStockItemId] = useState(store.extra_sauce_stock?.stock_item_id ?? '');
+  const [qtyText, setQtyText] = useState(String(store.extra_sauce_stock?.qty ?? 1));
+  const [error, setError] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+
+  const qty = Number(qtyText.trim().replace(',', '.'));
+  const selectedStock = sauceOptions.find((stock) => stock.id === stockItemId) ?? null;
+  const isChanged =
+    stockItemId !== (store.extra_sauce_stock?.stock_item_id ?? '') ||
+    (stockItemId !== '' && qty !== store.extra_sauce_stock?.qty);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (isBusy) return;
+    setIsBusy(true);
+    setError('');
+    try {
+      await updateStore({
+        storeId: store.id,
+        extraSauceStock: stockItemId === '' ? null : { stockItemId, qty },
+      });
+      showToast(
+        stockItemId === ''
+          ? 'Saus lebih tidak memotong stok'
+          : `Saus lebih memotong stok ${selectedStock?.name ?? 'bahan'}`,
+      );
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menyimpan bahan saus. Coba lagi.'));
+    }
+    setIsBusy(false);
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Saus Lebih">
+      <h3 className="font-bold">Saus Lebih</h3>
+      <p className={HINT}>
+        Bahan stok yang berkurang tiap pembeli minta saus/sambal dilebihkan di kasir. Pilih "Tidak memotong stok" jika
+        saus lebih hanya dicatat di struk.
+      </p>
+
+      <label htmlFor={stockFieldId} className={`mt-3 ${LABEL}`}>
+        Bahan Stok Saus
+      </label>
+      <select
+        id={stockFieldId}
+        value={stockItemId}
+        onChange={(event) => setStockItemId(event.target.value)}
+        className={`mt-1 ${FIELD}`}
+      >
+        <option value="">Tidak memotong stok</option>
+        {sauceOptions.map((stock) => (
+          <option key={stock.id} value={stock.id}>
+            {stock.name} (sisa {formatQty(stock.current_qty)} {stock.unit})
+          </option>
+        ))}
+      </select>
+      {sauceOptions.length === 0 && (
+        <p className={HINT}>Belum ada bahan stok aktif selain kemasan. Tambah dulu di tab Stok.</p>
+      )}
+
+      {stockItemId !== '' && (
+        <>
+          <label htmlFor={qtyFieldId} className={`mt-4 ${LABEL}`}>
+            Jumlah Berkurang per Saus Lebih
+          </label>
+          <div className="mt-1 flex items-center gap-2">
+            <div className="w-28 shrink-0">
+              <input
+                id={qtyFieldId}
+                type="text"
+                inputMode="decimal"
+                value={qtyText}
+                onChange={(event) => setQtyText(event.target.value.replace(/[^\d.,]/g, '').slice(0, 8))}
+                autoComplete="off"
+                className={`tabular-nums ${FIELD}`}
+              />
+            </div>
+            <span className="shrink-0 text-sm text-stone-600">{selectedStock?.unit ?? ''}</span>
+          </div>
+          <p className={HINT}>Boleh pecahan, misalnya 0,5 untuk setengah porsi atau 0,1 kg.</p>
+        </>
+      )}
+
+      <FormError message={error} />
+      <button type="submit" disabled={isBusy || !isChanged} className={`mt-4 ${PRIMARY_BUTTON}`}>
+        {isBusy ? 'Menyimpan...' : 'Simpan Saus Lebih'}
+      </button>
+    </form>
   );
 }
 
@@ -827,6 +938,7 @@ export function SettingsPage() {
       <ProfileCard key={`profile-${store.id}`} />
       <CommissionCard key={`commission-${store.id}`} />
       <QrisCard />
+      <ExtraSauceCard key={`sauce-${store.id}`} />
       <h3 className={GROUP}>Tim</h3>
       <StaffCard />
       <h3 className={GROUP}>Akun &amp; Data</h3>

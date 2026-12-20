@@ -67,6 +67,7 @@ export type ActionErrorCode =
   | 'PESANAN_SUDAH_DIBATALKAN'
   | 'ALASAN_KOSONG'
   | 'KEMASAN_TIDAK_VALID'
+  | 'STOK_SAUS_TIDAK_VALID'
   | 'TOKO_SUDAH_TERHUBUNG';
 
 /** Error dari aturan bisnis. `code` (sama dengan `message`) dipakai halaman untuk memilih pesan ke pengguna. */
@@ -270,6 +271,8 @@ export interface CompleteOrderInput {
   packaging?: readonly PackagingInput[];
   /** Uang yang diterima dari pembeli. Hanya dipakai jika paymentMethod 'cash'. */
   cashReceived?: number;
+  /** Pembeli minta saus/sambal dilebihkan (gratis). */
+  extraSauce?: boolean;
   cashierName: string;
 }
 
@@ -372,6 +375,16 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
       (await db.stock_items.where('store_id').equals(input.storeId).toArray()).map((stock) => [stock.id, stock]),
     );
     const packagingUsed = resolvePackaging(input.packaging, [...itemsByKey.values()], stockById, input.storeId);
+
+    // Saus lebih memakai bahan stok yang dipilih pemilik di Pengaturan (bila sudah diatur).
+    let extraSauceUsed: MenuStockLink | null = null;
+    const sauceLink = store.extra_sauce_stock ?? null;
+    if (input.extraSauce === true && sauceLink && sauceLink.qty > 0) {
+      const sauceStock = stockById.get(sauceLink.stock_item_id);
+      if (sauceStock && sauceStock.is_active && sauceStock.is_packaging !== true) {
+        extraSauceUsed = { stock_item_id: sauceLink.stock_item_id, qty: roundQty(sauceLink.qty) };
+      }
+    }
     // Link kemasan pada resep hanya dipakai untuk rencana default. Pemakaian aslinya ada di packaging_used,
     // jadi link item sengaja disimpan tanpa kemasan agar void tidak mengembalikan dua kali.
     const items = [...itemsByKey.values()].map((item) => ({
@@ -407,6 +420,8 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
       payment_method: input.paymentMethod,
       items,
       packaging_used: packagingUsed,
+      extra_sauce: input.extraSauce === true,
+      extra_sauce_used: extraSauceUsed,
       total_revenue: totalRevenue,
       total_hpp: totalHpp,
       commission_amount: getCommissionAmount(input.channel, totalRevenue, store),
@@ -423,6 +438,9 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
     const usage = sumIngredientUsage(items, stockById);
     for (const link of packagingUsed) {
       usage.set(link.stock_item_id, roundQty((usage.get(link.stock_item_id) ?? 0) + link.qty));
+    }
+    if (extraSauceUsed) {
+      usage.set(extraSauceUsed.stock_item_id, roundQty((usage.get(extraSauceUsed.stock_item_id) ?? 0) + extraSauceUsed.qty));
     }
     for (const [stockItemId, usedQty] of usage) {
       const stock = stockById.get(stockItemId);
@@ -800,9 +818,11 @@ export interface UpdateStoreInput {
   ojolCommissionPercent?: Record<OjolChannel, number>;
   /** DataURL JPEG hasil compressQrisImage, atau null untuk menghapus gambar. */
   qrisImageData?: string | null;
+  /** Bahan stok untuk "Saus Lebih", atau null untuk menonaktifkan pemotongan stok saus. */
+  extraSauceStock?: { stockItemId: string; qty: number } | null;
 }
 
-/** Ubah profil toko, persen komisi ojol, atau gambar QRIS. Field yang tidak dikirim tidak berubah. */
+/** Ubah profil toko, persen komisi ojol, gambar QRIS, atau bahan stok saus lebih. Field yang tidak dikirim tidak berubah. */
 export async function updateStore(input: UpdateStoreInput): Promise<Store> {
   if (input.name !== undefined && input.name.trim() === '') throw new ActionError('NAMA_KOSONG');
   if (input.ojolCommissionPercent !== undefined) {
@@ -817,10 +837,31 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
       throw new ActionError('GAMBAR_TIDAK_VALID');
     }
   }
+  if (input.extraSauceStock !== undefined && input.extraSauceStock !== null) {
+    const { stockItemId, qty } = input.extraSauceStock;
+    if (stockItemId === '' || !Number.isFinite(qty) || qty <= 0) throw new ActionError('STOK_SAUS_TIDAK_VALID');
+  }
 
-  return db.transaction('rw', [db.stores, db.sync_queue], async () => {
+  return db.transaction('rw', [db.stores, db.stock_items, db.sync_queue], async () => {
     const store = await db.stores.get(input.storeId);
     if (!store) throw new ActionError('TOKO_TIDAK_DITEMUKAN');
+
+    let extraSauceStock = store.extra_sauce_stock ?? null;
+    if (input.extraSauceStock === null) {
+      extraSauceStock = null;
+    } else if (input.extraSauceStock !== undefined) {
+      const stock = await db.stock_items.get(input.extraSauceStock.stockItemId);
+      if (
+        !stock || stock.store_id !== input.storeId || !stock.is_active || stock.is_packaging === true ||
+        input.extraSauceStock.qty > 10000
+      ) {
+        throw new ActionError('STOK_SAUS_TIDAK_VALID');
+      }
+      extraSauceStock = {
+        stock_item_id: stock.id,
+        qty: roundQty(input.extraSauceStock.qty),
+      };
+    }
 
     const updated: Store = {
       ...store,
@@ -835,6 +876,7 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
           }
         : store.ojol_commission_percent,
       qris_image_data: input.qrisImageData !== undefined ? input.qrisImageData : store.qris_image_data,
+      extra_sauce_stock: extraSauceStock,
       updated_at: new Date().toISOString(),
     };
     await db.stores.put(updated);
@@ -871,6 +913,12 @@ export async function voidOrder(orderId: string, voidReason: string): Promise<Or
     // Order lama tidak punya field itu, jadi link penuhnya sudah mencakup kemasan.
     for (const link of order.packaging_used ?? []) {
       usage.set(link.stock_item_id, roundQty((usage.get(link.stock_item_id) ?? 0) + link.qty));
+    }
+    if (order.extra_sauce_used) {
+      usage.set(
+        order.extra_sauce_used.stock_item_id,
+        roundQty((usage.get(order.extra_sauce_used.stock_item_id) ?? 0) + order.extra_sauce_used.qty),
+      );
     }
     for (const [stockItemId, usedQty] of usage) {
       const stock = await db.stock_items.get(stockItemId);

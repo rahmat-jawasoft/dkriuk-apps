@@ -189,9 +189,18 @@ function OrderCard({ order, onVoid, onShowReceipt }: OrderCardProps) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-semibold tabular-nums">{order.order_number}</p>
-          {isVoided && (
-            <span className="mt-1 inline-block rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
-              Dibatalkan
+          {(isVoided || order.extra_sauce === true) && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {isVoided && (
+                <span className="inline-block rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
+                  Dibatalkan
+                </span>
+              )}
+              {order.extra_sauce === true && (
+                <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                  Saus Lebih
+                </span>
+              )}
             </span>
           )}
         </div>

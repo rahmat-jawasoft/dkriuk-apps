@@ -41,13 +41,14 @@ function toLocalDateTime(iso: string): string {
 }
 
 /** Semua item satu pesanan dalam satu sel, mis. "2x Ayam Krispi (Dada, Sambal Bawang) [sambal dipisah]; 1x Es Teh". */
-function describeItems(order: Pick<Order, 'items'>): string {
-  return order.items
+function describeItems(order: Pick<Order, 'items' | 'extra_sauce'>): string {
+  const items = order.items
     .map((item) => {
       const options = [item.variant_name, item.sambal_option].filter(Boolean).join(', ');
       return `${item.qty}x ${item.name}${options !== '' ? ` (${options})` : ''}${item.note !== '' ? ` [${item.note}]` : ''}`;
     })
     .join('; ');
+  return order.extra_sauce === true ? `${items} [Saus Lebih]` : items;
 }
 
 export interface ReportCsvInput {

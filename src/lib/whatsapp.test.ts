@@ -120,6 +120,13 @@ describe('formatReceiptText', () => {
     expect(ojol).not.toContain('Kembalian');
   });
 
+  it('menandai pesanan dengan saus lebih', () => {
+    const sausLebih = formatReceiptText(store, { ...order, extra_sauce: true });
+
+    expect(sausLebih).toContain('Tambahan: Saus Lebih');
+    expect(text).not.toContain('Saus Lebih');
+  });
+
   it('melewati alamat dan nomor toko yang kosong, dan menandai pesanan yang dibatalkan', () => {
     const minimal = formatReceiptText({ name: 'Toko', address: '  ', phone: '' }, { ...order, status: 'voided' });
 

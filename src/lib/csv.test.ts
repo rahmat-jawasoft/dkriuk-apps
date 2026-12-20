@@ -168,6 +168,26 @@ describe('buildReportCsv', () => {
     );
   });
 
+  it('menandai pesanan dengan saus lebih pada ringkasan item', () => {
+    const sausOrder = order({
+      id: 'order-saus',
+      order_number: 'AG-261204-004',
+      total_revenue: 4000,
+      extra_sauce: true,
+      items: [item({ name: 'Es Teh Manis', qty: 1, unit_price: 4000 })],
+    });
+    const sausCsv = buildReportCsv({
+      storeName: 'Dkriuk',
+      range,
+      summary: calculateFinanceSummary([sausOrder], []),
+      breakdown: summarizeSales([sausOrder]),
+      orders: [sausOrder],
+      expenses: [],
+    });
+
+    expect(sausCsv).toContain('1x Es Teh Manis [Saus Lebih]');
+  });
+
   it('pesanan dibatalkan tetap tercatat dengan alasannya, dan jam 05.00 WIB tidak mundur ke hari kemarin', () => {
     expect(lines).toContain("AG-261204-003,2026-12-04 05:00,Makan Sini,Tunai,Dibatalkan,Budi,,99000,0,0,0,0,\"'-salah, input\"");
   });

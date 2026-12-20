@@ -14,6 +14,8 @@ export interface Store {
   phone: string;
   qris_image_data: string | null; // Base64 DataURL terkompres (max 400px) agar tampil offline
   ojol_commission_percent: Record<OjolChannel, number>; // Persen bulat 0-100 per aplikasi ojol. Default { gofood: 0, grabfood: 0, shopeefood: 0 }
+  /** Bahan stok yang berkurang tiap pembeli minta "Saus Lebih". Tidak ada pada toko lama / belum diatur. */
+  extra_sauce_stock?: MenuStockLink | null;
   updated_at: string;             // ISO 8601
 }
 
@@ -128,6 +130,10 @@ export interface Order {
   items: OrderLineItem[];
   /** Kemasan yang benar-benar dipakai (pilihan kasir). Tidak ada pada order lama; void tetap memakai stock_links penuh. */
   packaging_used?: MenuStockLink[];
+  /** Pembeli minta saus/sambal dilebihkan. Gratis; tidak mengubah total. Tidak ada pada order lama. */
+  extra_sauce?: boolean;
+  /** Salinan bahan stok saus yang terpakai saat transaksi, untuk dikembalikan bila order di-void. */
+  extra_sauce_used?: MenuStockLink | null;
   total_revenue: number;
   total_hpp: number;
   commission_amount: number;      // Potongan komisi ojol dalam rupiah (integer). 0 untuk dine_in & takeaway

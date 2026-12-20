@@ -1014,6 +1014,134 @@ describe('profil toko (updateStore)', () => {
   });
 });
 
+describe('completeOrder: saus lebih', () => {
+  const toko: Store = {
+    id: STORE_ID,
+    owner_user_id: 'local',
+    name: 'Dkriuk',
+    address: '',
+    phone: '',
+    qris_image_data: null,
+    ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+    updated_at: '2026-12-04T03:00:00.000Z',
+  };
+  const esTeh: MenuItem = {
+    id: 'es-teh',
+    store_id: STORE_ID,
+    category_id: 'minuman',
+    name: 'Es Teh Manis',
+    price_direct: 4000,
+    price_ojol: 5000,
+    hpp: 1500,
+    variants: [],
+    sambal_options: [],
+    stock_links: [],
+    is_available: true,
+    updated_at: '2026-12-04T03:00:00.000Z',
+  };
+
+  beforeEach(async () => {
+    await db.stores.add(toko);
+    await db.menu_items.add(esTeh);
+    await bukaKasir();
+  });
+
+  const pesan = (extraSauce?: boolean) =>
+    completeOrder({
+      storeId: STORE_ID,
+      channel: 'dine_in',
+      paymentMethod: 'qris',
+      cashierName: 'Budi',
+      extraSauce,
+      lines: [{ menuItemId: 'es-teh', variantName: null, sambalOption: null, note: '', qty: 1 }],
+    });
+
+  it('menyimpan permintaan saus lebih tanpa mengubah total', async () => {
+    const order = await pesan(true);
+
+    expect(order.extra_sauce).toBe(true);
+    expect(order.total_revenue).toBe(4000);
+    expect((await db.orders.get(order.id))?.extra_sauce).toBe(true);
+  });
+
+  it('default-nya tanpa saus lebih', async () => {
+    const order = await pesan();
+    expect(order.extra_sauce).toBe(false);
+    expect(order.extra_sauce_used).toBeNull();
+  });
+
+  const sambal: StockItem = {
+    id: 'sambal',
+    store_id: STORE_ID,
+    name: 'Sambal (porsi)',
+    category_name: 'Bahan Baku',
+    unit: 'porsi',
+    current_qty: 5,
+    min_alert_qty: 1,
+    is_active: true,
+    updated_at: '2026-12-04T03:00:00.000Z',
+  };
+
+  it('bila bahan saus diatur, saus lebih mengurangi stok itu dan dicatat di movement', async () => {
+    await db.stock_items.add(sambal);
+    await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 1 } });
+
+    const order = await pesan(true);
+
+    expect(order.extra_sauce).toBe(true);
+    expect(order.extra_sauce_used).toEqual({ stock_item_id: 'sambal', qty: 1 });
+    expect((await db.stock_items.get('sambal'))?.current_qty).toBe(4);
+    const movement = (await db.stock_movements.toArray()).find((row) => row.stock_item_id === 'sambal');
+    expect(movement).toMatchObject({ delta_qty: -1, reason: 'sale', note: order.order_number });
+  });
+
+  it('menolak checkout bila stok bahan saus tidak cukup', async () => {
+    await db.stock_items.add({ ...sambal, current_qty: 0 });
+    await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 1 } });
+
+    await expect(pesan(true)).rejects.toMatchObject({ code: 'STOK_TIDAK_CUKUP' });
+    expect(await db.orders.count()).toBe(0);
+  });
+
+  it('void mengembalikan stok bahan saus yang terpakai', async () => {
+    await db.stock_items.add(sambal);
+    await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 1 } });
+    const order = await pesan(true);
+    expect((await db.stock_items.get('sambal'))?.current_qty).toBe(4);
+
+    await voidOrder(order.id, 'Salah input');
+
+    expect((await db.stock_items.get('sambal'))?.current_qty).toBe(5);
+  });
+
+  it('updateStore menolak bahan saus yang tidak ada, nonaktif, kemasan, atau jumlah tidak valid', async () => {
+    await db.stock_items.bulkAdd([
+      sambal,
+      { ...sambal, id: 'saus-mati', is_active: false },
+      { ...sambal, id: 'box-saus', is_packaging: true },
+    ]);
+
+    await expect(
+      updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'tidak-ada', qty: 1 } }),
+    ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
+    await expect(
+      updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'saus-mati', qty: 1 } }),
+    ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
+    await expect(
+      updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'box-saus', qty: 1 } }),
+    ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
+    await expect(
+      updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 0 } }),
+    ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
+
+    const saved = await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 0.5 } });
+    expect(saved.extra_sauce_stock).toEqual({ stock_item_id: 'sambal', qty: 0.5 });
+
+    const cleared = await updateStore({ storeId: STORE_ID, extraSauceStock: null });
+    expect(cleared.extra_sauce_stock).toBeNull();
+  });
+});
+
 describe('voidOrder', () => {
   const NOW = '2026-12-04T03:00:00.000Z';
   const linkAyam = { stock_item_id: 'ayam', qty: 1 };

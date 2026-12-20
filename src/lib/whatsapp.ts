@@ -28,6 +28,7 @@ export function formatReceiptText(store: Pick<Store, 'name' | 'address' | 'phone
     if (item.note !== '') lines.push(`   Catatan: ${item.note}`);
     lines.push(`   ${item.qty} x ${formatRupiah(item.unit_price)} = ${formatRupiah(item.subtotal_revenue)}`);
   }
+  if (order.extra_sauce === true) lines.push('', 'Tambahan: Saus Lebih');
   lines.push(SEPARATOR);
 
   lines.push(`*Total: ${formatRupiah(order.total_revenue)}*`, `Bayar: ${PAYMENT_METHOD_LABELS[order.payment_method]}`);
