@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { MenuItem, MenuVariantOption, Store } from '../types/models';
+import type { MenuItem, MenuVariantOption, Order, OrderLineItem, Store } from '../types/models';
+import { endOfLocalDay } from './format';
 import {
   applyStockUsage,
   buildPackagingPlan,
@@ -14,10 +15,13 @@ import {
   calculateFinanceSummary,
   getAvailablePortions,
   getCommissionAmount,
+  groupRevenueByDay,
+  groupRevenueByHour,
   getUnitHpp,
   getUnitPrice,
   isMenuSoldOut,
   summarizeSales,
+  summarizeTopItems,
 } from './calculations';
 
 const menu: Pick<MenuItem, 'price_direct' | 'price_ojol' | 'hpp'> = {
@@ -308,5 +312,71 @@ describe('summarizeSales', () => {
     const breakdown = summarizeSales([]);
     expect(breakdown.completedCount).toBe(0);
     expect(breakdown.byPaymentMethod.cash).toEqual({ count: 0, total: 0 });
+  });
+});
+
+describe('grafik laporan', () => {
+  const order = (hari: number, jam: number, total: number, status: Order['status'] = 'completed') => ({
+    status,
+    created_at: new Date(2026, 11, hari, jam, 15).toISOString(),
+    total_revenue: total,
+  });
+
+  it('groupRevenueByDay membuat batang untuk hari kosong dan memakai batas hari lokal', () => {
+    const buckets = groupRevenueByDay(
+      [
+        order(19, 10, 20000),
+        order(20, 23, 30000), // 23.15 tetap masuk tanggal 20 secara lokal
+        order(20, 12, 99999, 'voided'),
+        order(21, 1, 50000), // di luar rentang
+      ],
+      { start: new Date(2026, 11, 18), end: endOfLocalDay(new Date(2026, 11, 20)) },
+    );
+
+    expect(buckets.map(({ key, total, count }) => [key, total, count])).toEqual([
+      ['2026-12-18', 0, 0],
+      ['2026-12-19', 20000, 1],
+      ['2026-12-20', 30000, 1],
+    ]);
+    expect(buckets[0].label).toContain('18');
+  });
+
+  it('groupRevenueByHour mengisi jam kosong di antara transaksi dan mengabaikan void', () => {
+    const buckets = groupRevenueByHour([
+      order(20, 7, 10000),
+      order(20, 7, 88888, 'voided'),
+      order(20, 9, 20000),
+      order(20, 11, 5000),
+    ]);
+
+    expect(buckets.map(({ key, total }) => [key, total])).toEqual([
+      ['07', 10000],
+      ['08', 0],
+      ['09', 20000],
+      ['10', 0],
+      ['11', 5000],
+    ]);
+    expect(buckets[0].label).toBe('07.00');
+  });
+
+  it('groupRevenueByHour mengembalikan kosong bila tidak ada penjualan', () => {
+    expect(groupRevenueByHour([])).toEqual([]);
+    expect(groupRevenueByHour([order(20, 7, 10000, 'voided')])).toEqual([]);
+  });
+
+  it('summarizeTopItems menjumlahkan porsi per menu, mengabaikan void, dan membatasi jumlah', () => {
+    const item = (name: string, qty: number, subtotal_revenue: number) =>
+      ({ name, qty, subtotal_revenue } as OrderLineItem);
+    const orders = [
+      { status: 'completed' as const, items: [item('Ayam Goreng', 2, 20000), item('Es Teh', 5, 20000)] },
+      { status: 'completed' as const, items: [item('Ayam Goreng', 3, 30000)] },
+      { status: 'voided' as const, items: [item('Nasi Putih', 99, 990000)] },
+    ];
+
+    expect(summarizeTopItems(orders)).toEqual([
+      { name: 'Ayam Goreng', qty: 5, total: 50000 },
+      { name: 'Es Teh', qty: 5, total: 20000 },
+    ]);
+    expect(summarizeTopItems(orders, 1)).toEqual([{ name: 'Ayam Goreng', qty: 5, total: 50000 }]);
   });
 });

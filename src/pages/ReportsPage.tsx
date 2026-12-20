@@ -2,11 +2,18 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, ReceiptText, X } from 'lucide-react';
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import { ReceiptModal } from '../components/ReceiptModal';
+import { RevenueBarChart, TopItemsChart } from '../components/ReportCharts';
 import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
 import { ActionError, voidOrder, type ActionErrorCode } from '../db/actions';
 import { db } from '../db/dexie';
-import { calculateFinanceSummary, summarizeSales } from '../lib/calculations';
+import {
+  calculateFinanceSummary,
+  groupRevenueByDay,
+  groupRevenueByHour,
+  summarizeSales,
+  summarizeTopItems,
+} from '../lib/calculations';
 import { buildReportCsv, downloadCsv, reportFileName } from '../lib/csv';
 import {
   CHANNEL_LABELS,
@@ -299,6 +306,13 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
 
   const summary = useMemo(() => calculateFinanceSummary(orders, expenses), [orders, expenses]);
   const breakdown = useMemo(() => summarizeSales(orders), [orders]);
+  // Satu hari menampilkan omzet per jam; rentang lebih panjang per hari lokal.
+  const isSingleDay = range !== null && toDateInput(range.start) === toDateInput(range.end);
+  const revenueBuckets = useMemo(
+    () => (range === null ? [] : isSingleDay ? groupRevenueByHour(orders) : groupRevenueByDay(orders, range)),
+    [orders, range, isSingleDay],
+  );
+  const topItems = useMemo(() => summarizeTopItems(orders, 5), [orders]);
 
   let rangeLabel = 'Pilih tanggal dulu';
   if (range) {
@@ -407,6 +421,14 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
           <p className="mt-0.5 text-xs">Setelah modal, komisi, dan beban</p>
         </section>
       </div>
+
+      <section className="mt-3" aria-label="Grafik Laporan">
+        <h3 className="font-bold">Grafik</h3>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <RevenueBarChart title={isSingleDay ? 'Omzet per Jam' : 'Omzet per Hari'} buckets={revenueBuckets} />
+          <TopItemsChart items={topItems} />
+        </div>
+      </section>
 
       <section className={`mt-3 ${CARD}`} aria-label="Hitungan Untung">
         <h3 className="font-bold">Hitungan Untung</h3>

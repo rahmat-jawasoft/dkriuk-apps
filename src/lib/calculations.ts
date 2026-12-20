@@ -11,7 +11,9 @@ import type {
   StockItem,
   Store,
 } from '../types/models';
-import { localDateKey } from './format';
+import { localDateKey, toDateInput } from './format';
+
+const hariBulanFormatter = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
 
 const OJOL_CHANNELS: readonly OrderChannel[] = ['gofood', 'grabfood', 'shopeefood'];
 
@@ -288,4 +290,89 @@ export function summarizeSales(
     breakdown.byChannel[order.channel].total += order.total_revenue;
   }
   return breakdown;
+}
+
+// ---------------------------------------------------------------------------
+// Grafik laporan
+// ---------------------------------------------------------------------------
+
+export interface RevenueBucket {
+  /** Kunci unik: YYYY-MM-DD untuk per hari, "HH" untuk per jam. */
+  key: string;
+  /** Label pendek untuk sumbu grafik, mis. "20 Des" atau "07.00". */
+  label: string;
+  total: number;
+  count: number;
+}
+
+export interface TopMenuItem {
+  name: string;
+  qty: number;
+  total: number;
+}
+
+/** Omzet per hari LOKAL dalam rentang, termasuk hari tanpa penjualan. Hanya order selesai. */
+export function groupRevenueByDay(
+  orders: readonly Pick<Order, 'created_at' | 'status' | 'total_revenue'>[],
+  range: { start: Date; end: Date },
+): RevenueBucket[] {
+  const buckets = new Map<string, RevenueBucket>();
+  const cursor = new Date(range.start.getFullYear(), range.start.getMonth(), range.start.getDate());
+  const last = new Date(range.end.getFullYear(), range.end.getMonth(), range.end.getDate());
+  while (cursor.getTime() <= last.getTime()) {
+    const key = toDateInput(cursor);
+    buckets.set(key, { key, label: hariBulanFormatter.format(cursor), total: 0, count: 0 });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  for (const order of orders) {
+    if (order.status !== 'completed') continue;
+    const bucket = buckets.get(toDateInput(new Date(order.created_at)));
+    if (!bucket) continue;
+    bucket.total += order.total_revenue;
+    bucket.count += 1;
+  }
+  return [...buckets.values()];
+}
+
+/** Omzet per jam LOKAL dari jam pertama sampai jam terakhir ada transaksi. Hanya order selesai. */
+export function groupRevenueByHour(
+  orders: readonly Pick<Order, 'created_at' | 'status' | 'total_revenue'>[],
+): RevenueBucket[] {
+  const completed = orders.filter((order) => order.status === 'completed');
+  if (completed.length === 0) return [];
+
+  const hours = completed.map((order) => new Date(order.created_at).getHours());
+  const buckets = new Map<string, RevenueBucket>();
+  for (let hour = Math.min(...hours); hour <= Math.max(...hours); hour += 1) {
+    const key = String(hour).padStart(2, '0');
+    buckets.set(key, { key, label: `${key}.00`, total: 0, count: 0 });
+  }
+  for (const order of completed) {
+    const key = String(new Date(order.created_at).getHours()).padStart(2, '0');
+    const bucket = buckets.get(key)!;
+    bucket.total += order.total_revenue;
+    bucket.count += 1;
+  }
+  return [...buckets.values()];
+}
+
+/** Menu dengan porsi terbanyak, diurutkan dari yang paling laku. Hanya order selesai. */
+export function summarizeTopItems(
+  orders: readonly Pick<Order, 'status' | 'items'>[],
+  limit = 5,
+): TopMenuItem[] {
+  const byName = new Map<string, TopMenuItem>();
+  for (const order of orders) {
+    if (order.status !== 'completed') continue;
+    for (const item of order.items) {
+      const current = byName.get(item.name) ?? { name: item.name, qty: 0, total: 0 };
+      current.qty += item.qty;
+      current.total += item.subtotal_revenue;
+      byName.set(item.name, current);
+    }
+  }
+  return [...byName.values()]
+    .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'id'))
+    .slice(0, Math.max(0, limit));
 }
