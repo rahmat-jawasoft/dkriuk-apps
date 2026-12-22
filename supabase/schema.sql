@@ -72,11 +72,13 @@ create table if not exists public.stock_items (
   current_qty numeric(12, 3) not null default 0,   -- bukan uang; stok bersatuan kg bisa pecahan
   min_alert_qty numeric(12, 3) not null default 0,
   is_active boolean not null default true,
+  is_deleted boolean not null default false, -- hapus sementara: baris tetap ada untuk riwayat & sinkronisasi
   updated_at timestamptz not null,
   server_updated_at timestamptz not null default now()
 );
 
 -- Berlaku juga untuk toko yang sudah berjalan; stok lama tetap valid tanpa kategori.
+alter table public.stock_items add column if not exists is_deleted boolean not null default false;
 alter table public.stock_items add column if not exists category_name varchar(40);
 -- Kemasan dipilih kasir saat checkout. Kolom sengaja nullable: baris lama diturunkan dari kategori
 -- "Kemasan" saat ditarik kasir, sehingga pilihan false yang dibuat pengguna tidak ditimpa ulang.

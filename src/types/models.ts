@@ -75,6 +75,8 @@ export interface StockItem {
   current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
   min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty
   is_active: boolean;
+  /** Penanda hapus sementara: baris tetap ada untuk riwayat, void, dan sinkronisasi. Data lama tidak punya field ini. */
+  is_deleted?: boolean;
   updated_at: string;
 }
 

@@ -6,6 +6,7 @@ import {
   adjustStock,
   closeShift,
   completeOrder,
+  deleteStockItem,
   getOpenShift,
   openShift,
   saveCategory,
@@ -1512,5 +1513,183 @@ describe('pilihan kemasan saat checkout', () => {
       isPackaging: false,
     });
     expect(diedit.is_packaging).toBe(false);
+  });
+});
+
+describe('deleteStockItem', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+
+  async function siapkan() {
+    await db.stores.add({
+      id: STORE_ID,
+      owner_user_id: 'local',
+      name: 'Toko Uji',
+      address: '',
+      phone: '',
+      qris_image_data: null,
+      ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+      updated_at: NOW,
+    });
+    await db.stock_items.bulkAdd([
+      {
+        id: 'ayam',
+        store_id: STORE_ID,
+        name: 'Potongan Ayam',
+        unit: 'potong',
+        current_qty: 20,
+        min_alert_qty: 10,
+        is_active: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'sambal',
+        store_id: STORE_ID,
+        name: 'Sambal Bawang',
+        unit: 'pcs',
+        current_qty: 10,
+        min_alert_qty: 2,
+        is_active: true,
+        updated_at: NOW,
+      },
+    ]);
+    await db.categories.add({ id: 'kat', store_id: STORE_ID, name: 'Utama', sort_order: 1, is_active: true, updated_at: NOW });
+    await db.menu_items.add({
+      id: 'menu-ayam',
+      store_id: STORE_ID,
+      category_id: 'kat',
+      name: 'Ayam Goreng',
+      price_direct: 15000,
+      price_ojol: 19000,
+      hpp: 9000,
+      variants: [],
+      sambal_options: [],
+      stock_links: [{ stock_item_id: 'ayam', qty: 1 }],
+      is_available: true,
+      updated_at: NOW,
+    });
+  }
+
+  beforeEach(siapkan);
+
+  it('menandai is_deleted dan is_active, tanpa mengubah jumlah stok atau membuat mutasi, dan masuk antrean sync', async () => {
+    const deleted = await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam' });
+
+    expect(deleted).toMatchObject({ id: 'ayam', is_deleted: true, is_active: false, current_qty: 20 });
+    expect(await db.stock_items.get('ayam')).toEqual(deleted);
+    expect(await db.stock_movements.count()).toBe(0);
+    const queue = await queueRows('stock_items', 'ayam');
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload).toMatchObject({ is_deleted: true, is_active: false });
+  });
+
+  it('memanggil hapus dua kali bersifat idempoten dan tidak menambah antrean sync', async () => {
+    const pertama = await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam' });
+    const kedua = await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam' });
+
+    expect(kedua).toEqual(pertama);
+    expect(await db.sync_queue.count()).toBe(2); // stock_items + menu_items, tanpa duplikasi
+  });
+
+  it('menolak bahan milik toko lain atau yang tidak ada', async () => {
+    await expect(deleteStockItem({ storeId: 'toko-lain', stockItemId: 'ayam' })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+    await expect(deleteStockItem({ storeId: STORE_ID, stockItemId: 'tidak-ada' })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+    expect((await db.stock_items.get('ayam'))?.is_deleted).not.toBe(true);
+  });
+
+  it('mengosongkan bahan saus lebih di profil toko bila bahan itu dihapus', async () => {
+    await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 1 } });
+    expect((await db.stores.get(STORE_ID))?.extra_sauce_stock).toEqual({ stock_item_id: 'sambal', qty: 1 });
+
+    await deleteStockItem({ storeId: STORE_ID, stockItemId: 'sambal' });
+
+    expect((await db.stores.get(STORE_ID))?.extra_sauce_stock).toBeNull();
+    const queue = await queueRows('stores', STORE_ID);
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload.extra_sauce_stock).toBeNull();
+  });
+
+  it('melepas bahan terhapus dari resep menu sehingga kasir tetap bisa checkout', async () => {
+    await bukaKasir();
+    await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam' });
+
+    expect((await db.menu_items.get('menu-ayam'))?.stock_links).toEqual([]);
+    const queue = await queueRows('menu_items', 'menu-ayam');
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload.stock_links).toEqual([]);
+
+    const order = await completeOrder({
+      storeId: STORE_ID,
+      channel: 'dine_in',
+      paymentMethod: 'qris',
+      cashierName: 'Budi',
+      lines: [{ menuItemId: 'menu-ayam', variantName: null, sambalOption: null, note: '', qty: 1 }],
+    });
+    expect(order.items[0].stock_links).toEqual([]);
+  });
+
+  it('bahan terhapus ditolak oleh restock, ubah bahan, resep menu, dan bahan saus lebih', async () => {
+    await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam' });
+
+    await expect(adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty: 5 })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+    await expect(
+      saveStockItem({ storeId: STORE_ID, stockItemId: 'ayam', name: 'Ayam', unit: 'potong', minAlertQty: 1 }),
+    ).rejects.toMatchObject({ code: 'STOK_TIDAK_DITEMUKAN' });
+    await expect(
+      saveMenu({
+        storeId: STORE_ID,
+        categoryId: 'kat',
+        name: 'Ayam Goreng',
+        priceDirect: 15000,
+        priceOjol: 19000,
+        hpp: 9000,
+        variants: [],
+        sambalOptions: [],
+        stockLinks: [{ stock_item_id: 'ayam', qty: 1 }],
+        isAvailable: true,
+      }),
+    ).rejects.toMatchObject({ code: 'STOK_TIDAK_DITEMUKAN' });
+    await expect(updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'ayam', qty: 1 } })).rejects.toMatchObject({
+      code: 'STOK_SAUS_TIDAK_VALID',
+    });
+  });
+
+  it('void order lama tetap mengembalikan stok ke bahan yang sudah dihapus', async () => {
+    await db.stock_items.put({ ...(await db.stock_items.get('ayam'))!, current_qty: 18 });
+    const order = makeOrder({
+      shift_id: 'shift-1',
+      payment_method: 'qris',
+      total_revenue: 15000,
+      items: [
+        {
+          cart_key: 'menu-ayam',
+          menu_item_id: 'menu-ayam',
+          name: 'Ayam Goreng',
+          variant_name: null,
+          sambal_option: null,
+          note: '',
+          qty: 2,
+          unit_price: 15000,
+          unit_hpp: 9000,
+          subtotal_revenue: 30000,
+          subtotal_hpp: 18000,
+          stock_links: [{ stock_item_id: 'ayam', qty: 1 }],
+        },
+      ],
+    });
+    await db.orders.add(order);
+    await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam' });
+
+    await voidOrder(order.id, 'Salah input');
+
+    expect((await db.stock_items.get('ayam'))?.current_qty).toBe(20);
+    const restores = (await db.stock_movements.toArray()).filter((movement) => movement.reason === 'void_restore');
+    expect(restores).toHaveLength(1);
+    expect(restores[0]).toMatchObject({ stock_item_id: 'ayam', delta_qty: 2 });
   });
 });

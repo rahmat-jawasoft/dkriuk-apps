@@ -64,6 +64,10 @@ export class AppDatabase extends Dexie {
       // Data lama belum punya flag; kategori "Kemasan" adalah satu-satunya penanda yang tersedia.
       stock.is_packaging = normalizeStockCategory(stock.category_name)?.toLocaleLowerCase('id') === 'kemasan';
     }));
+    this.version(4).stores({}).upgrade((tx) => tx.table('stock_items').toCollection().modify((stock: StockItem) => {
+      // Data lama belum punya penanda hapus; semua stok yang tersimpan dianggap belum dihapus.
+      stock.is_deleted = false;
+    }));
   }
 }
 

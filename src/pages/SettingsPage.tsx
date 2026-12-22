@@ -357,7 +357,7 @@ function ExtraSauceCard() {
     NO_STOCK,
   );
   const sauceOptions = stockItems
-    .filter((stock) => stock.is_active && stock.is_packaging !== true)
+    .filter((stock) => stock.is_active && stock.is_deleted !== true && stock.is_packaging !== true)
     .sort((a, b) => a.name.localeCompare(b.name, 'id'));
 
   const [stockItemId, setStockItemId] = useState(store.extra_sauce_stock?.stock_item_id ?? '');

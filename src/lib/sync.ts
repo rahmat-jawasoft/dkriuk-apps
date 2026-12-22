@@ -216,9 +216,12 @@ function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId:
   const local: CloudRow = { ...row, id: row.id };
   delete local.server_updated_at;
   // Baris cloud lama belum punya flag; turunkan dari kategori agar sama dengan migrasi di perangkat.
-  if (table === 'stock_items' && local.is_packaging == null) {
-    const kategori = normalizeStockCategory(typeof local.category_name === 'string' ? local.category_name : null);
-    if (kategori?.toLocaleLowerCase('id') === 'kemasan') local.is_packaging = true;
+  if (table === 'stock_items') {
+    if (local.is_packaging == null) {
+      const kategori = normalizeStockCategory(typeof local.category_name === 'string' ? local.category_name : null);
+      if (kategori?.toLocaleLowerCase('id') === 'kemasan') local.is_packaging = true;
+    }
+    if (local.is_deleted == null) local.is_deleted = false;
   }
   // IndexedDB menyaring tanggal sebagai string UTC. Samakan +00:00 dari PostgreSQL dengan ISO ...Z dari kasir.
   for (const key of ['updated_at', 'created_at', 'opened_at', 'closed_at']) {

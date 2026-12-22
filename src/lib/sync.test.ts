@@ -448,6 +448,17 @@ describe('openCloudStoreOnEmptyDevice', () => {
     expect((await db.stock_items.get(String(box.id)))?.is_packaging).toBe(true);
   });
 
+  it('stok cloud lama tanpa is_deleted dianggap belum terhapus', async () => {
+    const { remote } = await populatedCloud();
+    for (const row of remote.tables.get('stock_items')?.values() ?? []) delete row.is_deleted;
+
+    await openCloudStoreOnEmptyDevice(remote, USER_ID);
+
+    const stok = await db.stock_items.toArray();
+    expect(stok.length).toBeGreaterThan(0);
+    expect(stok.every((item) => item.is_deleted === false)).toBe(true);
+  });
+
   it('mengambil lebih dari 1.000 baris dan menormalkan tanggal server untuk laporan lokal', async () => {
     const { store, remote } = await populatedCloud();
     const date = '2026-12-10T22:00:00+07:00';

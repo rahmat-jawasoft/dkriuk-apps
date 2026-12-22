@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Package, Plus, UtensilsCrossed, X } from 'lucide-react';
+import { Package, Plus, Trash2, UtensilsCrossed, X } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
 import { EmptyState } from '../components/EmptyState';
@@ -9,6 +9,7 @@ import { useSession } from '../context/SessionContext';
 import {
   ActionError,
   adjustStock,
+  deleteStockItem,
   saveCategory,
   saveMenu,
   saveStockItem,
@@ -18,7 +19,21 @@ import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
 import { formatQty, formatRupiah, parseQty, qtyToInput } from '../lib/format';
 import { DEFAULT_STOCK_CATEGORIES, groupStockItems, STOCK_CATEGORY_MAX_LENGTH, UNCATEGORIZED_STOCK } from '../lib/stockCategories';
-import type { Category, MenuItem, StockItem } from '../types/models';
+import type { Category, MenuItem, MenuStockLink, StockItem } from '../types/models';
+
+/** Bahan terhapus disembunyikan dari daftar stok, pilihan resep, dan kasir. */
+export function activeStockItems(items: readonly StockItem[]): StockItem[] {
+  return items.filter((item) => item.is_deleted !== true);
+}
+
+/** Membuang tautan resep ke bahan yang sudah dihapus agar tidak tampil sebagai opsi kosong. */
+export function visibleMenuStockLinks(
+  links: readonly MenuStockLink[],
+  items: readonly StockItem[],
+): MenuStockLink[] {
+  const availableIds = new Set(items.map((item) => item.id));
+  return links.filter((link) => availableIds.has(link.stock_item_id)).map((link) => ({ ...link }));
+}
 
 const NO_CATEGORIES: Category[] = [];
 const NO_MENUS: MenuItem[] = [];
@@ -151,7 +166,7 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
   const [sambalOptions, setSambalOptions] = useState<string[]>(menu?.sambal_options ?? []);
   const [sambalDraft, setSambalDraft] = useState('');
   const [stockLinks, setStockLinks] = useState<StockLinkRow[]>(() =>
-    (menu?.stock_links ?? []).map((link) => ({
+    visibleMenuStockLinks(menu?.stock_links ?? [], stockItems).map((link) => ({
       key: crypto.randomUUID(),
       stockItemId: link.stock_item_id,
       qtyText: qtyToInput(link.qty),
@@ -982,12 +997,62 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
   );
 }
 
+export function DeleteStockSheet({
+  stock,
+  onConfirm,
+  onClose,
+}: {
+  stock: StockItem;
+  onConfirm: (stock: StockItem) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleDelete() {
+    if (isBusy) return;
+    setIsBusy(true);
+    setError('');
+    try {
+      await onConfirm(stock);
+      onClose();
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menghapus bahan stok. Coba lagi.'));
+      setIsBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Hapus Bahan" dismissible={!isBusy} onClose={onClose}>
+      <p className="mt-3 text-sm text-stone-700">
+        Bahan <strong>{stock.name}</strong> akan dihapus dari daftar stok, pilihan resep menu, dan kasir. Riwayat mutasi
+        stok serta transaksi yang sudah tercatat tetap tersimpan.
+      </p>
+      <FormError message={error} />
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <button type="button" onClick={onClose} disabled={isBusy} className={SECONDARY_BUTTON}>
+          Batal
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleDelete()}
+          disabled={isBusy}
+          className="min-h-11 rounded-xl bg-red-700 px-4 font-semibold text-white transition hover:bg-red-800 disabled:opacity-50"
+        >
+          {isBusy ? 'Menghapus...' : 'Hapus'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 type StockSheetState =
   | { kind: 'form'; stock: StockItem | null }
-  | { kind: 'restock' | 'adjustment'; stock: StockItem }
+  | { kind: 'restock' | 'adjustment' | 'delete'; stock: StockItem }
   | null;
 
-function StockTab({ stockItems }: { stockItems: StockItem[] }) {
+function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockItem[] }) {
+  const { showToast } = useToast();
   const [sheet, setSheet] = useState<StockSheetState>(null);
   const groups = groupStockItems(stockItems);
   const existingNames = groups.map(group => group.label).filter(label => label !== UNCATEGORIZED_STOCK);
@@ -1070,14 +1135,25 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
                     Penyesuaian Stok
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSheet({ kind: 'form', stock })}
-                  aria-label={`Ubah bahan ${stock.name}`}
-                  className="mt-2 min-h-11 w-full rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100"
-                >
-                  Ubah Bahan
-                </button>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSheet({ kind: 'form', stock })}
+                    aria-label={`Ubah bahan ${stock.name}`}
+                    className="min-h-11 rounded-xl px-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
+                  >
+                    Ubah Bahan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheet({ kind: 'delete', stock })}
+                    aria-label={`Hapus bahan ${stock.name}`}
+                    className="flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    Hapus Bahan
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -1088,6 +1164,16 @@ function StockTab({ stockItems }: { stockItems: StockItem[] }) {
       {sheet?.kind === 'form' && <StockFormSheet stock={sheet.stock} categoryNames={categoryNames} onClose={() => setSheet(null)} />}
       {(sheet?.kind === 'restock' || sheet?.kind === 'adjustment') && (
         <StockQtySheet stock={sheet.stock} mode={sheet.kind} onClose={() => setSheet(null)} />
+      )}
+      {sheet?.kind === 'delete' && (
+        <DeleteStockSheet
+          stock={sheet.stock}
+          onClose={() => setSheet(null)}
+          onConfirm={async (stock) => {
+            const deleted = await deleteStockItem({ storeId, stockItemId: stock.id });
+            showToast(`Bahan "${deleted.name}" dihapus`);
+          }}
+        />
       )}
     </div>
   );
@@ -1113,7 +1199,11 @@ export function InventoryPage() {
     NO_CATEGORIES,
   );
   const menus = useLiveQuery(() => db.menu_items.where('store_id').equals(store.id).toArray(), [store.id], NO_MENUS);
-  const stockItems = useLiveQuery(() => db.stock_items.where('store_id').equals(store.id).toArray(), [store.id], NO_STOCK);
+  const stockItems = useLiveQuery(
+    async () => activeStockItems(await db.stock_items.where('store_id').equals(store.id).toArray()),
+    [store.id],
+    NO_STOCK,
+  );
 
   return (
     <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
@@ -1142,7 +1232,7 @@ export function InventoryPage() {
       {tab === 'menu' ? (
         <MenuTab categories={categories} menus={menus} stockItems={stockItems} />
       ) : (
-        <StockTab stockItems={stockItems} />
+        <StockTab storeId={store.id} stockItems={stockItems} />
       )}
     </div>
   );

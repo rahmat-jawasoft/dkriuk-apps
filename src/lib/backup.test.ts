@@ -64,7 +64,7 @@ describe('exportBackup', () => {
   });
 
   it('nama file memakai tanggal lokal', () => {
-    expect(backupFileName(new Date('2026-12-03T22:00:00.000Z'))).toBe('cadangan-ayam-goreng-261204.json');
+    expect(backupFileName(new Date('2026-12-03T22:00:00.000Z'))).toBe('cadangan-kiosku-261204.json');
   });
 });
 
@@ -114,6 +114,19 @@ describe('importBackup', () => {
 
     expect((await db.stock_items.get(box.id))?.is_packaging).toBe(true);
     expect((await db.stock_items.get(ayam.id))?.is_packaging).not.toBe(true);
+  });
+
+  it('cadangan lama tanpa is_deleted memulihkan bahan sebagai belum terhapus', async () => {
+    await buatTokoBerisi();
+    const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;
+    for (const item of backup.tables.stock_items) delete item.is_deleted;
+
+    await clearDatabase();
+    await importBackup(asFile(backup));
+
+    const stok = await db.stock_items.toArray();
+    expect(stok.length).toBeGreaterThan(0);
+    expect(stok.every((item) => item.is_deleted === false)).toBe(true);
   });
 
   it('file dengan version 2 ditolak dan data yang ada tidak berubah', async () => {

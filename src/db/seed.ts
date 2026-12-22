@@ -79,6 +79,7 @@ async function buildSeedRecords(storeId: string): Promise<SeedRecords> {
     current_qty: 50,
     min_alert_qty: 10,
     is_active: true,
+    is_deleted: false,
     updated_at: now,
   };
   const boxNasi: StockItem = {
@@ -91,6 +92,7 @@ async function buildSeedRecords(storeId: string): Promise<SeedRecords> {
     current_qty: 50,
     min_alert_qty: 10,
     is_active: true,
+    is_deleted: false,
     updated_at: now,
   };
 
@@ -193,7 +195,7 @@ async function writeSeedRecords(records: SeedRecords): Promise<void> {
 const seedTables = () => [db.staff_pins, db.categories, db.stock_items, db.menu_items, db.sync_queue];
 
 /**
- * Mengisi data contoh gerobak ayam goreng untuk satu toko:
+ * Mengisi data contoh warung (menu ayam goreng) untuk satu toko:
  * 2 PIN bawaan (Owner 1234, Kasir 0000), 4 kategori, 6 menu, 2 stok.
  * HANYA dipanggil saat toko baru dibuat (Mode Lokal atau daftar akun baru),
  * tidak pernah otomatis saat aplikasi dibuka.
@@ -234,7 +236,7 @@ async function createStore(ownerUserId: string, name: string): Promise<Store> {
   });
 }
 
-export const DEFAULT_STORE_NAME = 'Dkriuk Fried Chicken Cilincing';
+export const DEFAULT_STORE_NAME = 'Toko Contoh Kiosku';
 
 /** Mode Lokal: toko baru dengan owner_user_id = 'local'. Datanya hanya ada di perangkat ini. */
 export function createLocalStore(name = DEFAULT_STORE_NAME): Promise<Store> {

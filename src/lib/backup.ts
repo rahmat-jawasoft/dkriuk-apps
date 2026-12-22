@@ -3,11 +3,12 @@ import type { SyncQueueItem } from '../types/models';
 import { localDateKey } from './format';
 import { normalizeStockCategory } from './stockCategories';
 
-/** Cadangan lama tidak punya is_packaging; kategori "Kemasan" jadi penanda saat dipulihkan. */
-function migrasiPenandaKemasan(row: BackupRecord): BackupRecord {
-  if (row.is_packaging !== undefined) return row;
-  const kategori = normalizeStockCategory(typeof row.category_name === 'string' ? row.category_name : null);
-  return { ...row, is_packaging: kategori?.toLocaleLowerCase('id') === 'kemasan' };
+/** Cadangan lama tidak punya is_packaging/is_deleted; normalisasi keduanya saat dipulihkan. */
+function migrasiStokLama(row: BackupRecord): BackupRecord {
+  const penandaKemasan = row.is_packaging !== undefined
+    ? row.is_packaging
+    : normalizeStockCategory(typeof row.category_name === 'string' ? row.category_name : null)?.toLocaleLowerCase('id') === 'kemasan';
+  return { ...row, is_packaging: penandaKemasan, is_deleted: row.is_deleted ?? false };
 }
 
 export const BACKUP_VERSION = 1;
@@ -47,15 +48,15 @@ export class BackupError extends Error {
 }
 
 export const BACKUP_ERROR_MESSAGES: Record<BackupErrorCode, string> = {
-  FILE_TIDAK_DIKENALI: 'File ini bukan file cadangan Dkriuk.',
+  FILE_TIDAK_DIKENALI: 'File ini bukan file cadangan Kiosku.',
   VERSI_TIDAK_DIDUKUNG: 'File cadangan ini dibuat oleh versi aplikasi yang lebih baru.',
   ISI_TIDAK_LENGKAP: 'Isi file cadangan tidak lengkap atau rusak.',
   BUKAN_MODE_LOKAL: 'Toko ini sudah terhubung ke cloud, jadi datanya dipulihkan dari cloud, bukan dari file.',
 };
 
-/** Nama file cadangan memakai tanggal LOKAL, mis. cadangan-ayam-goreng-261204.json. */
+/** Nama file cadangan memakai tanggal LOKAL, mis. cadangan-kiosku-261204.json. */
 export function backupFileName(now: Date): string {
-  return `cadangan-ayam-goreng-${localDateKey(now)}.json`;
+  return `cadangan-kiosku-${localDateKey(now)}.json`;
 }
 
 /** Mengambil seluruh isi ke-9 tabel bisnis sebagai satu objek cadangan (belum diunduh). */
@@ -147,7 +148,7 @@ export async function restoreBackup(backup: BackupFile): Promise<void> {
     const now = new Date().toISOString();
     const queue: SyncQueueItem[] = [];
     for (const name of BACKUP_TABLES) {
-      const rows = name === 'stock_items' ? backup.tables[name].map(migrasiPenandaKemasan) : backup.tables[name];
+      const rows = name === 'stock_items' ? backup.tables[name].map(migrasiStokLama) : backup.tables[name];
       await db.table<BackupRecord, string>(name).bulkPut(rows);
       for (const row of rows) {
         queue.push({ table_name: name, record_id: row.id, payload: { ...row }, created_at: now, retry_count: 0, last_error: null });

@@ -372,7 +372,9 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
       });
     }
     const stockById = new Map(
-      (await db.stock_items.where('store_id').equals(input.storeId).toArray()).map((stock) => [stock.id, stock]),
+      (await db.stock_items.where('store_id').equals(input.storeId).toArray())
+        .filter((stock) => stock.is_deleted !== true)
+        .map((stock) => [stock.id, stock]),
     );
     const packagingUsed = resolvePackaging(input.packaging, [...itemsByKey.values()], stockById, input.storeId);
 
@@ -495,7 +497,7 @@ export type AdjustStockInput =
 export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
   return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
     const stock = await db.stock_items.get(input.stockItemId);
-    if (!stock) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+    if (!stock || stock.is_deleted === true) throw new ActionError('STOK_TIDAK_DITEMUKAN');
 
     let delta: number;
     if (input.reason === 'restock') {
@@ -558,7 +560,9 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
 
     if (input.stockItemId) {
       const existing = await db.stock_items.get(input.stockItemId);
-      if (!existing || existing.store_id !== input.storeId) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+      if (!existing || existing.store_id !== input.storeId || existing.is_deleted === true) {
+        throw new ActionError('STOK_TIDAK_DITEMUKAN');
+      }
       const updated: StockItem = {
         ...existing,
         name,
@@ -584,6 +588,7 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       min_alert_qty: roundQty(input.minAlertQty),
       is_active: input.isActive ?? true,
       is_packaging: input.isPackaging ?? false,
+      is_deleted: false,
       updated_at: now,
     };
     await db.stock_items.add(created);
@@ -603,6 +608,52 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       await enqueueSync('stock_movements', movement);
     }
     return created;
+  });
+}
+
+export interface DeleteStockItemInput {
+  storeId: string;
+  stockItemId: string;
+}
+
+/**
+ * Hapus bahan stok secara sementara (soft-delete): menandai is_deleted, mematikan is_active,
+ * melepas bahan itu dari resep menu dan dari bahan saus lebih di profil toko. Barisnya sengaja
+ * tidak dihapus karena stock_movements ber-FK ke sini, void butuh baris ini, dan Supabase
+ * tidak memberi grant DELETE. Tidak mencatat StockMovement atau mengubah current_qty.
+ */
+export async function deleteStockItem(input: DeleteStockItemInput): Promise<StockItem> {
+  return db.transaction('rw', [db.stock_items, db.stores, db.menu_items, db.sync_queue], async () => {
+    const existing = await db.stock_items.get(input.stockItemId);
+    if (!existing || existing.store_id !== input.storeId) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+    if (existing.is_deleted === true) return existing;
+
+    const now = new Date().toISOString();
+    const deleted: StockItem = { ...existing, is_deleted: true, is_active: false, updated_at: now };
+    await db.stock_items.put(deleted);
+    await enqueueSync('stock_items', deleted);
+
+    const store = await db.stores.get(input.storeId);
+    if (store && store.extra_sauce_stock?.stock_item_id === deleted.id) {
+      const updatedStore: Store = { ...store, extra_sauce_stock: null, updated_at: now };
+      await db.stores.put(updatedStore);
+      await enqueueSync('stores', updatedStore);
+    }
+
+    // Resep lama yang masih memakai bahan ini dilepas supaya kasir tidak gagal checkout.
+    // Order yang sudah tercatat memakai salinan stock_links sendiri, jadi tidak terubah.
+    const menus = await db.menu_items.where('store_id').equals(input.storeId).toArray();
+    for (const menu of menus) {
+      if (!menu.stock_links.some((link) => link.stock_item_id === deleted.id)) continue;
+      const updatedMenu: MenuItem = {
+        ...menu,
+        stock_links: menu.stock_links.filter((link) => link.stock_item_id !== deleted.id),
+        updated_at: now,
+      };
+      await db.menu_items.put(updatedMenu);
+      await enqueueSync('menu_items', updatedMenu);
+    }
+    return deleted;
   });
 }
 
@@ -700,7 +751,9 @@ export async function saveMenu(input: SaveMenuInput): Promise<MenuItem> {
     if (!category || category.store_id !== input.storeId) throw new ActionError('KATEGORI_TIDAK_DITEMUKAN');
     for (const link of stockLinks) {
       const stock = await db.stock_items.get(link.stock_item_id);
-      if (!stock || stock.store_id !== input.storeId) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+      if (!stock || stock.store_id !== input.storeId || stock.is_deleted === true) {
+        throw new ActionError('STOK_TIDAK_DITEMUKAN');
+      }
     }
 
     let id = input.menuId;
@@ -852,8 +905,8 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
     } else if (input.extraSauceStock !== undefined) {
       const stock = await db.stock_items.get(input.extraSauceStock.stockItemId);
       if (
-        !stock || stock.store_id !== input.storeId || !stock.is_active || stock.is_packaging === true ||
-        input.extraSauceStock.qty > 10000
+        !stock || stock.store_id !== input.storeId || !stock.is_active || stock.is_deleted === true ||
+        stock.is_packaging === true || input.extraSauceStock.qty > 10000
       ) {
         throw new ActionError('STOK_SAUS_TIDAK_VALID');
       }
