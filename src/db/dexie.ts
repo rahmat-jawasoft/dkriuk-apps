@@ -11,6 +11,7 @@ import type {
   StockMovement,
   Store,
   SyncQueueItem,
+  TelegramOutboxItem,
 } from '../types/models';
 
 export interface PullCursor {
@@ -29,6 +30,7 @@ export class AppDatabase extends Dexie {
   declare orders: Table<Order, string>;
   declare expenses: Table<Expense, string>;
   declare sync_queue: Table<SyncQueueItem, number>;
+  declare telegram_outbox: Table<TelegramOutboxItem, string>;
   declare pull_cursors: Table<PullCursor & { store_id: string; table_name: string }, [string, string]>;
 
   constructor() {
@@ -68,6 +70,7 @@ export class AppDatabase extends Dexie {
       // Data lama belum punya penanda hapus; semua stok yang tersimpan dianggap belum dihapus.
       stock.is_deleted = false;
     }));
+    this.version(5).stores({ telegram_outbox: 'id, store_id, created_at' });
   }
 }
 

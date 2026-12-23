@@ -129,6 +129,27 @@ describe('importBackup', () => {
     expect(stok.every((item) => item.is_deleted === false)).toBe(true);
   });
 
+  it('mengosongkan antrean laporan Telegram lokal saat memulihkan cadangan', async () => {
+    await buatTokoBerisi();
+    const backup = await exportBackup();
+    await db.telegram_outbox.add({
+      id: '00000000-0000-4000-8000-000000000001',
+      store_id: backup.tables.stores[0].id,
+      kind: 'payment',
+      order_id: '00000000-0000-4000-8000-000000000002',
+      messages: ['<b>Laporan lama</b>'],
+      created_at: '2026-12-23T06:00:00.000Z',
+      attempts: 0,
+      next_attempt_at: '2026-12-23T06:00:00.000Z',
+      last_error: null,
+    });
+
+    await clearDatabase();
+    await importBackup(asFile(backup));
+
+    expect(await db.telegram_outbox.count()).toBe(0);
+  });
+
   it('file dengan version 2 ditolak dan data yang ada tidak berubah', async () => {
     await buatTokoBerisi();
     const before = await tableCounts();

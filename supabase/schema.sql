@@ -37,10 +37,30 @@ create table if not exists public.stores (
   ojol_commission_percent jsonb not null default '{"gofood": 0, "grabfood": 0, "shopeefood": 0}'::jsonb,
   -- Bahan stok yang berkurang tiap "Saus Lebih": {"stock_item_id": "...", "qty": 1} atau null.
   extra_sauce_stock jsonb,
+  -- Laporan otomatis ke Telegram pribadi pemilik (Edge Function memegang token bot).
+  telegram_chat_id text,
+  telegram_enabled boolean not null default false,
   updated_at timestamptz not null,
   server_updated_at timestamptz not null default now()
 );
 alter table public.stores add column if not exists extra_sauce_stock jsonb;
+alter table public.stores add column if not exists telegram_chat_id text;
+alter table public.stores add column if not exists telegram_enabled boolean not null default false;
+
+-- Catatan pengiriman laporan Telegram untuk cegah kirim ganda saat retry. Hanya diakses Edge Function (service_role).
+create table if not exists public.telegram_deliveries (
+  event_id uuid primary key,
+  store_id uuid not null references public.stores (id),
+  order_id uuid not null,
+  kind text not null check (kind in ('payment', 'void', 'test')),
+  status text not null check (status in ('sending', 'sent', 'failed')),
+  attempts integer not null default 0,
+  last_error text,
+  sent_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists telegram_deliveries_store_created_idx on public.telegram_deliveries (store_id, created_at);
 
 create table if not exists public.staff_pins (
   id uuid primary key,
@@ -224,6 +244,8 @@ create trigger set_server_updated_at before insert or update on public.stock_mov
 -- ---------- Hak akses tabel: hanya pengguna yang sudah login; tanpa DELETE (data tidak pernah dihapus) ----------
 -- Proyek Supabase bisa otomatis memberi semua hak ke anon dan authenticated untuk tabel baru.
 -- Hak itu dicabut dulu, lalu diberikan lagi seperlunya saja.
+revoke all on public.telegram_deliveries from anon, authenticated;
+
 revoke all on
   public.stores,
   public.staff_pins,
@@ -250,6 +272,7 @@ grant select, insert, update on
 to authenticated;
 
 -- ---------- Row Level Security: tiap akun hanya bisa membaca dan menulis data tokonya sendiri ----------
+alter table public.telegram_deliveries enable row level security;
 alter table public.stores enable row level security;
 alter table public.staff_pins enable row level security;
 alter table public.categories enable row level security;

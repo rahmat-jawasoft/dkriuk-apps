@@ -34,6 +34,7 @@ import type {
   SyncQueueItem,
 } from '../types/models';
 import { normalizeStockCategory, STOCK_CATEGORY_MAX_LENGTH } from '../lib/stockCategories';
+import { buildTelegramOutboxItem, isTelegramConfigured } from '../lib/telegram';
 import { db } from './dexie';
 
 export type SyncTableName = SyncQueueItem['table_name'];
@@ -68,7 +69,8 @@ export type ActionErrorCode =
   | 'ALASAN_KOSONG'
   | 'KEMASAN_TIDAK_VALID'
   | 'STOK_SAUS_TIDAK_VALID'
-  | 'TOKO_SUDAH_TERHUBUNG';
+  | 'TOKO_SUDAH_TERHUBUNG'
+  | 'TELEGRAM_TIDAK_VALID';
 
 /** Error dari aturan bisnis. `code` (sama dengan `message`) dipakai halaman untuk memilih pesan ke pengguna. */
 export class ActionError extends Error {
@@ -334,7 +336,9 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
     if (!Number.isSafeInteger(line.qty) || line.qty <= 0) throw new ActionError('JUMLAH_TIDAK_VALID');
   }
 
-  const tables = [db.stores, db.shifts, db.menu_items, db.stock_items, db.stock_movements, db.orders, db.sync_queue];
+  const tables = [
+    db.stores, db.shifts, db.menu_items, db.stock_items, db.stock_movements, db.orders, db.sync_queue, db.telegram_outbox,
+  ];
   return db.transaction('rw', tables, async () => {
     const shift = await getOpenShift(input.storeId);
     if (!shift) throw new ActionError('SHIFT_BELUM_DIBUKA');
@@ -472,6 +476,9 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
 
     await db.orders.add(order);
     await enqueueSync('orders', order);
+    if (isTelegramConfigured(store)) {
+      await db.telegram_outbox.add(buildTelegramOutboxItem(store, order, 'payment'));
+    }
     return order;
   });
 }
@@ -873,9 +880,20 @@ export interface UpdateStoreInput {
   qrisImageData?: string | null;
   /** Bahan stok untuk "Saus Lebih", atau null untuk menonaktifkan pemotongan stok saus. */
   extraSauceStock?: { stockItemId: string; qty: number } | null;
+  /** Chat ID Telegram pribadi pemilik; string kosong atau null menghapusnya. */
+  telegramChatId?: string | null;
+  /** Aktifkan/nonaktifkan laporan otomatis ke Telegram; mengaktifkan butuh chat ID yang terisi. */
+  telegramEnabled?: boolean;
 }
 
-/** Ubah profil toko, persen komisi ojol, gambar QRIS, atau bahan stok saus lebih. Field yang tidak dikirim tidak berubah. */
+function normalizeTelegramChatId(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  if (!/^-?\d{5,20}$/.test(trimmed)) throw new ActionError('TELEGRAM_TIDAK_VALID');
+  return trimmed;
+}
+
+/** Ubah profil toko, persen komisi ojol, gambar QRIS, bahan saus lebih, atau pengaturan laporan Telegram. Field yang tidak dikirim tidak berubah. */
 export async function updateStore(input: UpdateStoreInput): Promise<Store> {
   if (input.name !== undefined && input.name.trim() === '') throw new ActionError('NAMA_KOSONG');
   if (input.ojolCommissionPercent !== undefined) {
@@ -894,10 +912,18 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
     const { stockItemId, qty } = input.extraSauceStock;
     if (stockItemId === '' || !Number.isFinite(qty) || qty <= 0) throw new ActionError('STOK_SAUS_TIDAK_VALID');
   }
+  const telegramChatId = input.telegramChatId === undefined
+    ? undefined
+    : input.telegramChatId === null
+      ? null
+      : normalizeTelegramChatId(input.telegramChatId);
 
   return db.transaction('rw', [db.stores, db.stock_items, db.sync_queue], async () => {
     const store = await db.stores.get(input.storeId);
     if (!store) throw new ActionError('TOKO_TIDAK_DITEMUKAN');
+    const finalChatId = telegramChatId === undefined ? store.telegram_chat_id ?? null : telegramChatId;
+    const finalEnabled = input.telegramEnabled ?? store.telegram_enabled ?? false;
+    if (finalEnabled && (finalChatId === null || finalChatId === '')) throw new ActionError('TELEGRAM_TIDAK_VALID');
 
     let extraSauceStock = store.extra_sauce_stock ?? null;
     if (input.extraSauceStock === null) {
@@ -930,6 +956,8 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
         : store.ojol_commission_percent,
       qris_image_data: input.qrisImageData !== undefined ? input.qrisImageData : store.qris_image_data,
       extra_sauce_stock: extraSauceStock,
+      telegram_chat_id: finalChatId,
+      telegram_enabled: finalEnabled,
       updated_at: new Date().toISOString(),
     };
     await db.stores.put(updated);
@@ -953,10 +981,11 @@ export async function voidOrder(orderId: string, voidReason: string): Promise<Or
   const reason = voidReason.trim();
   if (reason === '') throw new ActionError('ALASAN_KOSONG');
 
-  return db.transaction('rw', [db.orders, db.stock_items, db.stock_movements, db.sync_queue], async () => {
+  return db.transaction('rw', [db.orders, db.stock_items, db.stock_movements, db.stores, db.sync_queue, db.telegram_outbox], async () => {
     const order = await db.orders.get(orderId);
     if (!order) throw new ActionError('PESANAN_TIDAK_DITEMUKAN');
     if (order.status === 'voided') throw new ActionError('PESANAN_SUDAH_DIBATALKAN');
+    const store = await db.stores.get(order.store_id);
 
     const now = new Date().toISOString();
     const voided: Order = { ...order, status: 'voided', void_reason: reason, updated_at: now };
@@ -996,6 +1025,9 @@ export async function voidOrder(orderId: string, voidReason: string): Promise<Or
 
     await db.orders.put(voided);
     await enqueueSync('orders', voided);
+    if (store && isTelegramConfigured(store)) {
+      await db.telegram_outbox.add(buildTelegramOutboxItem(store, voided, 'void'));
+    }
     return voided;
   });
 }

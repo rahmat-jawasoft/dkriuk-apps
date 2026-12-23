@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, Plus, QrCode, Upload } from 'lucide-react';
+import { Download, Plus, QrCode, Send, Upload } from 'lucide-react';
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { CloudAuthForm } from '../components/CloudAuthForm';
 import { PasswordInput } from '../components/PasswordInput';
@@ -22,10 +22,13 @@ import { formatQty, formatTanggal } from '../lib/format';
 import { compressQrisImage, QRIS_ERROR_MESSAGES, QrisImageError } from '../lib/image';
 import { isCloudConfigured, PASSWORD_RESET_PATH, supabase, type CloudUser } from '../lib/supabase';
 import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, connectLocalStoreToCloud, createSupabaseRemote } from '../lib/sync';
-import type { OjolChannel, StaffPin, StaffRole, StockItem } from '../types/models';
+import { describeTelegramError } from '../lib/telegram';
+import { retryTelegramOutbox, sendTelegramTest } from '../lib/telegramOutbox';
+import type { OjolChannel, StaffPin, StaffRole, StockItem, TelegramOutboxItem } from '../types/models';
 
 const NO_STAFF: StaffPin[] = [];
 const NO_STOCK: StockItem[] = [];
+const NO_OUTBOX: TelegramOutboxItem[] = [];
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
@@ -60,6 +63,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   STOK_SAUS_TIDAK_VALID: 'Bahan stok saus tidak valid atau sudah tidak aktif.',
   PEMILIK_TERAKHIR: 'Harus ada minimal satu Pemilik yang aktif.',
   STAF_TIDAK_DITEMUKAN: 'Staf tidak ditemukan.',
+  TELEGRAM_TIDAK_VALID: 'Chat ID Telegram harus angka, misalnya 123456789.',
 };
 
 function describeError(error: unknown, fallback: string): string {
@@ -447,6 +451,149 @@ function ExtraSauceCard() {
       <button type="submit" disabled={isBusy || !isChanged} className={`mt-4 ${PRIMARY_BUTTON}`}>
         {isBusy ? 'Menyimpan...' : 'Simpan Saus Lebih'}
       </button>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Laporan Telegram
+// ---------------------------------------------------------------------------
+
+function TelegramCard() {
+  const { store, isLocalMode, cloudUser } = useSession();
+  const { showToast } = useToast();
+  const chatFieldId = useId();
+  const [chatId, setChatId] = useState(store.telegram_chat_id ?? '');
+  const [enabled, setEnabled] = useState(store.telegram_enabled === true);
+  const [error, setError] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+
+  const antrean = useLiveQuery(
+    () => db.telegram_outbox.where('store_id').equals(store.id).toArray(),
+    [store.id],
+    NO_OUTBOX,
+  );
+  const canSend = supabase !== null && !isLocalMode && cloudUser != null && cloudUser.id === store.owner_user_id;
+  const isChanged = chatId.trim() !== (store.telegram_chat_id ?? '') || enabled !== (store.telegram_enabled === true);
+  const menunggu = antrean.filter((item) => item.needs_attention !== true);
+  const gagal = antrean.filter((item) => item.needs_attention === true);
+  const pesanGagal = gagal.find((item) => item.last_error !== null)?.last_error ?? null;
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (isBusy) return;
+    setIsBusy(true);
+    setError('');
+    try {
+      await updateStore({ storeId: store.id, telegramChatId: chatId, telegramEnabled: enabled });
+      showToast('Pengaturan Telegram tersimpan');
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menyimpan pengaturan Telegram. Coba lagi.'));
+    }
+    setIsBusy(false);
+  }
+
+  async function handleTest() {
+    if (isBusy || !supabase || !canSend) return;
+    setIsBusy(true);
+    setError('');
+    const result = await sendTelegramTest(supabase, store.id);
+    if (result.ok) showToast('Pesan tes terkirim ke Telegram');
+    else {
+      const message = describeTelegramError(result.code);
+      setError(message);
+      showToast(message, 'error');
+    }
+    setIsBusy(false);
+  }
+
+  async function handleRetry() {
+    if (isBusy) return;
+    setIsBusy(true);
+    await retryTelegramOutbox(store.id);
+    setIsBusy(false);
+    showToast('Laporan akan dicoba lagi');
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Laporan Telegram">
+      <h3 className="font-bold">Laporan Telegram</h3>
+      <p className={HINT}>
+        Setiap pembayaran selesai dan setiap pembatalan otomatis dikirim ke Telegram pribadi Pemilik, lengkap dengan
+        rincian, nama kasir, HPP, untung, komisi, dan laba bersih.
+      </p>
+
+      {isLocalMode && (
+        <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+          Hubungkan toko ke akun cloud dulu agar laporan Telegram bisa dikirim otomatis.
+        </p>
+      )}
+
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={isLocalMode || isBusy}
+          onChange={(event) => setEnabled(event.target.checked)}
+          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+        />
+        <span>
+          <span className="block font-semibold">Kirim laporan otomatis</span>
+          <span className="block text-sm text-stone-600">Termasuk laporan pembatalan pesanan.</span>
+        </span>
+      </label>
+
+      <label htmlFor={chatFieldId} className={`mt-4 ${LABEL}`}>
+        Chat ID Telegram Pemilik
+      </label>
+      <input
+        id={chatFieldId}
+        type="text"
+        inputMode="numeric"
+        value={chatId}
+        disabled={isLocalMode || isBusy}
+        onChange={(event) => setChatId(event.target.value.replace(/[^\d-]/g, '').slice(0, 20))}
+        autoComplete="off"
+        placeholder="Contoh: 123456789"
+        className={`mt-1 tabular-nums ${FIELD}`}
+      />
+      <p className={HINT}>
+        Buat bot di @BotFather, pasang token bot di secret Supabase <code>TELEGRAM_BOT_TOKEN</code>, kirim /start ke bot,
+        lalu masukkan ID pribadi Anda (bisa dicek lewat @userinfobot).
+      </p>
+
+      {!isLocalMode && !canSend && (
+        <p className="mt-2 text-sm text-amber-800">Masuk dengan akun pemilik toko agar pengiriman laporan aktif.</p>
+      )}
+      {(menunggu.length > 0 || pesanGagal !== null) && (
+        <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm">
+          {menunggu.length > 0 && <p className="font-semibold text-stone-800">{menunggu.length} laporan menunggu dikirim.</p>}
+          {pesanGagal !== null && (
+            <>
+              <p className="font-semibold text-red-700">{gagal.length} laporan perlu diperiksa: {pesanGagal}</p>
+              <button type="button" onClick={() => void handleRetry()} disabled={isBusy} className={`mt-2 ${SECONDARY_BUTTON}`}>
+                Coba Kirim Ulang
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      <FormError message={error} />
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <button type="submit" disabled={isBusy || !isChanged || isLocalMode} className={PRIMARY_BUTTON_SMALL}>
+          {isBusy ? 'Menyimpan...' : 'Simpan'}
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleTest()}
+          disabled={isBusy || isChanged || !canSend || chatId.trim() === ''}
+          className={`flex items-center justify-center gap-1 ${SECONDARY_BUTTON}`}
+        >
+          <Send size={16} aria-hidden="true" />
+          Kirim Tes
+        </button>
+      </div>
     </form>
   );
 }
@@ -939,6 +1086,8 @@ export function SettingsPage() {
       <CommissionCard key={`commission-${store.id}`} />
       <QrisCard />
       <ExtraSauceCard key={`sauce-${store.id}`} />
+      <h3 className={GROUP}>Notifikasi</h3>
+      <TelegramCard key={`telegram-${store.id}`} />
       <h3 className={GROUP}>Tim</h3>
       <StaffCard />
       <h3 className={GROUP}>Akun &amp; Data</h3>

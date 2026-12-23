@@ -16,6 +16,10 @@ export interface Store {
   ojol_commission_percent: Record<OjolChannel, number>; // Persen bulat 0-100 per aplikasi ojol. Default { gofood: 0, grabfood: 0, shopeefood: 0 }
   /** Bahan stok yang berkurang tiap pembeli minta "Saus Lebih". Tidak ada pada toko lama / belum diatur. */
   extra_sauce_stock?: MenuStockLink | null;
+  /** Chat ID Telegram pribadi pemilik untuk laporan otomatis. Tidak ada pada toko lama / belum diatur. */
+  telegram_chat_id?: string | null;
+  /** Aktifkan laporan otomatis pembayaran & pembatalan ke Telegram. Tidak ada pada toko lama / belum diatur. */
+  telegram_enabled?: boolean;
   updated_at: string;             // ISO 8601
 }
 
@@ -159,6 +163,22 @@ export interface Expense {
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+/** Antrean laporan Telegram KHUSUS LOKAL di Dexie (tidak ikut sync maupun cadangan). */
+export interface TelegramOutboxItem {
+  id: string;                     // UUID; dipakai sebagai event_id untuk cegah kirim ganda di server
+  store_id: string;
+  kind: 'payment' | 'void';
+  order_id: string;
+  /** Potongan teks HTML Telegram, tiap potongan maksimal 4096 karakter. */
+  messages: string[];
+  created_at: string;
+  attempts: number;
+  next_attempt_at: string;
+  last_error: string | null;
+  /** true jika error permanen (chat tidak ditemukan, bot diblokir, token salah); butuh tindakan pemilik. */
+  needs_attention?: boolean;
 }
 
 // Tabel KHUSUS LOKAL di Dexie (tidak dikirim sebagai tabel ke Supabase)

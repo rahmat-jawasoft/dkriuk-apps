@@ -1693,3 +1693,121 @@ describe('deleteStockItem', () => {
     expect(restores[0]).toMatchObject({ stock_item_id: 'ayam', delta_qty: 2 });
   });
 });
+
+describe('laporan Telegram otomatis', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+
+  async function siapkan(aktif = false) {
+    await db.stores.add({
+      id: STORE_ID,
+      owner_user_id: 'local',
+      name: 'Toko Uji',
+      address: '',
+      phone: '',
+      qris_image_data: null,
+      ojol_commission_percent: { gofood: 20, grabfood: 0, shopeefood: 0 },
+      telegram_chat_id: aktif ? '123456789' : null,
+      telegram_enabled: aktif,
+      updated_at: NOW,
+    });
+    await db.stock_items.add({
+      id: 'ayam',
+      store_id: STORE_ID,
+      name: 'Potongan Ayam',
+      unit: 'potong',
+      current_qty: 50,
+      min_alert_qty: 10,
+      is_active: true,
+      updated_at: NOW,
+    });
+    await db.categories.add({ id: 'kat', store_id: STORE_ID, name: 'Utama', sort_order: 1, is_active: true, updated_at: NOW });
+    await db.menu_items.add({
+      id: 'paket',
+      store_id: STORE_ID,
+      category_id: 'kat',
+      name: 'Paket Nasi Ayam',
+      price_direct: 15000,
+      price_ojol: 19000,
+      hpp: 9000,
+      variants: [],
+      sambal_options: [],
+      stock_links: [{ stock_item_id: 'ayam', qty: 1 }],
+      is_available: true,
+      updated_at: NOW,
+    });
+  }
+
+  function bayar(channel: 'dine_in' | 'gofood' = 'dine_in') {
+    return completeOrder({
+      storeId: STORE_ID,
+      channel,
+      paymentMethod: 'qris',
+      cashierName: 'Budi',
+      lines: [{ menuItemId: 'paket', variantName: null, sambalOption: null, note: '', qty: 2 }],
+    });
+  }
+
+  it('updateStore menyimpan, memvalidasi, dan bisa menghapus Chat ID Telegram', async () => {
+    await siapkan();
+
+    await expect(updateStore({ storeId: STORE_ID, telegramEnabled: true })).rejects.toMatchObject({
+      code: 'TELEGRAM_TIDAK_VALID',
+    });
+    await expect(updateStore({ storeId: STORE_ID, telegramChatId: 'abc' })).rejects.toMatchObject({
+      code: 'TELEGRAM_TIDAK_VALID',
+    });
+
+    const aktif = await updateStore({ storeId: STORE_ID, telegramChatId: ' 123456789 ', telegramEnabled: true });
+    expect(aktif).toMatchObject({ telegram_chat_id: '123456789', telegram_enabled: true });
+
+    const nonaktif = await updateStore({ storeId: STORE_ID, telegramChatId: '', telegramEnabled: false });
+    expect(nonaktif).toMatchObject({ telegram_chat_id: null, telegram_enabled: false });
+    expect(await queueRows('stores', STORE_ID)).toHaveLength(1);
+  });
+
+  it('completeOrder mencatat 1 laporan payment saat Telegram aktif, lengkap dengan kasir dan angka internal', async () => {
+    await siapkan(true);
+    await bukaKasir();
+
+    const order = await bayar('gofood');
+
+    const antrean = await db.telegram_outbox.toArray();
+    expect(antrean).toHaveLength(1);
+    expect(antrean[0]).toMatchObject({ store_id: STORE_ID, kind: 'payment', order_id: order.id, attempts: 0 });
+    const pesan = antrean[0].messages.join('\n');
+    expect(pesan).toContain(order.order_number);
+    expect(pesan).toContain('Kasir: Budi');
+    expect(pesan).toContain('<b>Total: Rp 38.000</b>');
+    expect(pesan).toContain('HPP: Rp 18.000');
+    expect(pesan).toContain('Untung Kotor: Rp 20.000');
+    expect(pesan).toContain('Komisi Ojol: Rp 7.600');
+    expect(pesan).toContain('Laba Bersih: Rp 12.400');
+  });
+
+  it('completeOrder tidak mencatat laporan saat Telegram nonaktif', async () => {
+    await siapkan();
+    await bukaKasir();
+
+    await bayar();
+
+    expect(await db.telegram_outbox.count()).toBe(0);
+  });
+
+  it('voidOrder mencatat 1 laporan void berisi alasan; void kedua tidak menambah laporan', async () => {
+    await siapkan(true);
+    await bukaKasir();
+    const order = await bayar();
+
+    const voided = await voidOrder(order.id, '  Pembeli batal  ');
+
+    const antrean = await db.telegram_outbox.toArray();
+    expect(antrean).toHaveLength(2); // 1 payment + 1 void
+    const laporanVoid = antrean.find((item) => item.kind === 'void')!;
+    expect(laporanVoid.order_id).toBe(voided.id);
+    expect(laporanVoid.messages.join('\n')).toContain('Alasan: Pembeli batal');
+    expect(laporanVoid.messages.join('\n')).toContain('PESANAN DIBATALKAN');
+
+    await expect(voidOrder(order.id, 'Ulang')).rejects.toMatchObject({ code: 'PESANAN_SUDAH_DIBATALKAN' });
+    expect(await db.telegram_outbox.count()).toBe(2);
+  });
+});

@@ -6,6 +6,7 @@ import { Layout, type TabKey } from './components/Layout';
 import { PinLockModal } from './components/PinLockModal';
 import { PasswordRecoveryPage } from './components/PasswordRecovery';
 import { classifyRecoveryLink, recoveryRoute } from './lib/supabase';
+import { TelegramOutboxRunner } from './components/TelegramOutboxRunner';
 import { ToastProvider, useToast } from './components/Toast';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { db } from './db/dexie';
@@ -78,28 +79,31 @@ function MainApp() {
   const isGated = ownerOnlyTitle !== undefined && !isOwnerUnlocked;
 
   return (
-    <Layout
-      activeTab={screen === 'settings' ? null : screen}
-      isSettingsOpen={screen === 'settings'}
-      onTabChange={setScreen}
-      onOpenSettings={() => setScreen('settings')}
-    >
-      {/* Layar Kasir tetap terpasang (hanya disembunyikan) supaya keranjang tidak hilang saat pindah tab. */}
-      <div hidden={screen !== 'pos'}>
-        <PosPage onGoToShift={() => setScreen('shift')} />
-      </div>
-      {screen === 'shift' && <ShiftPage />}
-      {screen === 'expenses' && <ExpensesPage />}
-      {isGated ? (
-        <OwnerGate key={screen} pageTitle={ownerOnlyTitle} />
-      ) : (
-        <>
-          {screen === 'inventory' && <InventoryPage />}
-          {screen === 'reports' && <ReportsPage onGoToPos={() => setScreen('pos')} />}
-          {screen === 'settings' && <SettingsPage />}
-        </>
-      )}
-    </Layout>
+    <>
+      <TelegramOutboxRunner />
+      <Layout
+        activeTab={screen === 'settings' ? null : screen}
+        isSettingsOpen={screen === 'settings'}
+        onTabChange={setScreen}
+        onOpenSettings={() => setScreen('settings')}
+      >
+        {/* Layar Kasir tetap terpasang (hanya disembunyikan) supaya keranjang tidak hilang saat pindah tab. */}
+        <div hidden={screen !== 'pos'}>
+          <PosPage onGoToShift={() => setScreen('shift')} />
+        </div>
+        {screen === 'shift' && <ShiftPage />}
+        {screen === 'expenses' && <ExpensesPage />}
+        {isGated ? (
+          <OwnerGate key={screen} pageTitle={ownerOnlyTitle} />
+        ) : (
+          <>
+            {screen === 'inventory' && <InventoryPage />}
+            {screen === 'reports' && <ReportsPage onGoToPos={() => setScreen('pos')} />}
+            {screen === 'settings' && <SettingsPage />}
+          </>
+        )}
+      </Layout>
+    </>
   );
 }
 

@@ -1,7 +1,12 @@
-import { CircleCheck, Copy, Send } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
-import { CHANNEL_LABELS, formatRupiah, formatTanggal, PAYMENT_METHOD_LABELS } from '../lib/format';
-import { buildWhatsAppUrl, formatReceiptText, isValidWaPhone } from '../lib/whatsapp';
+import { CircleCheck, Copy, Download, Share2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  canShareReceiptFile,
+  downloadReceiptFile,
+  renderReceiptBlob,
+  shareReceiptFile,
+} from '../lib/receiptImage';
+import { formatReceiptText } from '../lib/whatsapp';
 import type { Order, Store } from '../types/models';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
@@ -14,19 +19,44 @@ interface ReceiptModalProps {
   closeLabel?: string;
 }
 
-const WA_BUTTON =
-  'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98]';
+const PRIMARY_BUTTON =
+  'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50';
+const SECONDARY_BUTTON =
+  'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200';
 
-/** Bottom sheet struk digital: muncul setelah transaksi selesai, bisa dikirim ke WhatsApp atau disalin. */
+/** Bottom sheet struk digital: gambar seperti struk asli yang bisa dibagikan ke WhatsApp atau disalin teksnya. */
 export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Berikutnya' }: ReceiptModalProps) {
   const { showToast } = useToast();
-  const phoneFieldId = useId();
-  const phoneHintId = useId();
-  const [phone, setPhone] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isPreparing, setIsPreparing] = useState(true);
 
   const receiptText = useMemo(() => formatReceiptText(store, order), [store, order]);
-  const hasPhone = phone.trim() !== '';
-  const isPhoneValid = !hasPhone || isValidWaPhone(phone);
+  const canShare = file !== null && canShareReceiptFile(file);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setIsPreparing(true);
+    renderReceiptBlob(store, order)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+        setFile(new File([blob], `struk-${order.order_number}.png`, { type: 'image/png' }));
+        setIsPreparing(false);
+      })
+      .catch((error) => {
+        console.error('Gagal membuat gambar struk', error);
+        if (!active) return;
+        setFile(null);
+        setIsPreparing(false);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [store, order]);
 
   async function handleCopy() {
     try {
@@ -34,7 +64,23 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
       showToast('Teks struk disalin');
     } catch (error) {
       console.error('Gagal menyalin teks struk', error);
-      showToast('Gagal menyalin. Coba kirim lewat WhatsApp.', 'error');
+      showToast('Gagal menyalin. Coba bagikan gambar struk.', 'error');
+    }
+  }
+
+  async function handleShareOrDownload() {
+    if (!file) return;
+    try {
+      const result = await shareReceiptFile(file, order.order_number);
+      if (result === 'downloaded') showToast('Gambar struk diunduh. Kirim file ini lewat WhatsApp.');
+    } catch (error) {
+      console.error('Gagal membagikan gambar struk', error);
+      try {
+        downloadReceiptFile(file);
+        showToast('Gagal membagikan. Gambar struk diunduh.', 'error');
+      } catch {
+        showToast('Gagal membagikan gambar struk.', 'error');
+      }
     }
   }
 
@@ -49,135 +95,48 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
       onClose={onClose}
     >
       <div className="mt-2 rounded-2xl border border-stone-200 bg-cream p-4">
-          <p className="text-center font-bold">{store.name}</p>
-          {order.status === 'voided' && (
-            <p className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1 text-center text-sm font-bold text-red-700">
-              Pesanan Dibatalkan
-            </p>
-          )}
-          {order.extra_sauce === true && (
-            <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1 text-center text-sm font-bold text-amber-800">
-              Saus Lebih
-            </p>
-          )}
-          <dl className="mt-2 space-y-0.5 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-stone-600">No. Pesanan</dt>
-              <dd className="font-semibold tabular-nums">{order.order_number}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-stone-600">Tanggal</dt>
-              <dd className="tabular-nums">{formatTanggal(order.created_at)}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-stone-600">Saluran</dt>
-              <dd>{CHANNEL_LABELS[order.channel]}</dd>
-            </div>
-          </dl>
-
-          <ul className="mt-3 space-y-2 border-t border-dashed border-stone-300 pt-3">
-            {order.items.map((item) => {
-              const options = [item.variant_name, item.sambal_option].filter(Boolean).join(' • ');
-              return (
-                <li key={item.cart_key} className="flex items-start justify-between gap-3 text-sm">
-                  <div className="min-w-0">
-                    <p className="font-semibold break-words">
-                      {item.qty}x {item.name}
-                    </p>
-                    {options !== '' && <p className="text-stone-600">{options}</p>}
-                    {item.note !== '' && <p className="text-stone-600 break-words">Catatan: {item.note}</p>}
-                  </div>
-                  <p className="shrink-0 font-bold tabular-nums">{formatRupiah(item.subtotal_revenue)}</p>
-                </li>
-              );
-            })}
-          </ul>
-
-          <dl className="mt-3 space-y-0.5 border-t border-dashed border-stone-300 pt-3 text-sm">
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="font-bold">Total</dt>
-              <dd className="text-xl font-bold tabular-nums">{formatRupiah(order.total_revenue)}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-stone-600">Cara Bayar</dt>
-              <dd className="font-semibold">{PAYMENT_METHOD_LABELS[order.payment_method]}</dd>
-            </div>
-            {order.payment_method === 'cash' && (
-              <>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-stone-600">Tunai</dt>
-                  <dd className="font-bold tabular-nums">{formatRupiah(order.cash_received)}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-stone-600">Kembalian</dt>
-                  <dd className="font-bold tabular-nums">{formatRupiah(order.change_amount)}</dd>
-                </div>
-              </>
-            )}
-          </dl>
-        </div>
-
-        <label htmlFor={phoneFieldId} className="mt-4 block text-sm font-semibold">
-          Nomor WhatsApp Pembeli <span className="font-normal text-stone-600">(boleh kosong)</span>
-        </label>
-        <input
-          id={phoneFieldId}
-          type="tel"
-          inputMode="tel"
-          value={phone}
-          onChange={(event) => setPhone(event.target.value)}
-          maxLength={20}
-          autoComplete="off"
-          placeholder="Contoh: 08123456789"
-          aria-invalid={!isPhoneValid}
-          aria-describedby={phoneHintId}
-          className={`mt-1 min-h-12 w-full rounded-xl border bg-white px-4 text-base tabular-nums text-stone-900 outline-none focus:ring-2 ${
-            isPhoneValid
-              ? 'border-stone-300 focus:border-orange-700 focus:ring-orange-200'
-              : 'border-red-600 focus:ring-red-200'
-          }`}
-        />
-        <p id={phoneHintId} className={`mt-1 text-sm ${isPhoneValid ? 'text-stone-600' : 'text-red-700'}`}>
-          {isPhoneValid
-            ? 'Kalau dikosongkan, Anda memilih kontaknya sendiri di WhatsApp.'
-            : 'Nomor belum lengkap. Contoh: 08123456789'}
-        </p>
-
-        {isPhoneValid ? (
-          <a
-            href={buildWhatsAppUrl(phone, receiptText)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`mt-3 ${WA_BUTTON}`}
-          >
-            <Send size={20} aria-hidden="true" />
-            Kirim via WhatsApp
-          </a>
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt={`Struk pesanan ${order.order_number}`}
+            className="mx-auto w-full max-w-80 rounded-lg border border-stone-200 bg-white shadow-xs"
+          />
         ) : (
-          <button type="button" disabled className={`mt-3 opacity-50 ${WA_BUTTON}`}>
-            <Send size={20} aria-hidden="true" />
-            Kirim via WhatsApp
-          </button>
+          <p className="py-8 text-center text-sm text-stone-600">
+            {isPreparing ? 'Menyiapkan gambar struk...' : 'Gambar struk tidak bisa dibuat pada perangkat ini.'}
+          </p>
         )}
+      </div>
 
-        {/* Ditumpuk ke bawah: kalau berdampingan, teksnya terpotong dua baris di layar 360px. */}
-        <div className="mt-3 space-y-3">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
-          >
-            <Copy size={18} aria-hidden="true" />
-            Salin Teks Struk
+      {file ? (
+        <>
+          <button type="button" onClick={() => void handleShareOrDownload()} className={`mt-4 ${PRIMARY_BUTTON}`}>
+            {canShare ? <Share2 size={20} aria-hidden="true" /> : <Download size={20} aria-hidden="true" />}
+            {canShare ? 'Bagikan Gambar Struk' : 'Unduh Gambar Struk'}
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
-          >
-            {closeLabel}
-          </button>
-        </div>
+          <p className="mt-1 text-center text-sm text-stone-600">
+            {canShare
+              ? 'Pilih WhatsApp pada menu bagikan untuk mengirim struk seperti kertas asli.'
+              : 'Browser ini tidak mendukung bagikan gambar langsung. Unduh lalu kirim ke WhatsApp.'}
+          </p>
+        </>
+      ) : (
+        <button type="button" disabled className={`mt-4 ${PRIMARY_BUTTON}`}>
+          <Share2 size={20} aria-hidden="true" />
+          Menyiapkan Struk...
+        </button>
+      )}
+
+      {/* Ditumpuk ke bawah: kalau berdampingan, teksnya terpotong dua baris di layar 360px. */}
+      <div className="mt-3 space-y-3">
+        <button type="button" onClick={handleCopy} className={SECONDARY_BUTTON}>
+          <Copy size={18} aria-hidden="true" />
+          Salin Teks Struk
+        </button>
+        <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
+          {closeLabel}
+        </button>
+      </div>
     </Sheet>
   );
 }
