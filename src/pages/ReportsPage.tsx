@@ -4,6 +4,7 @@ import { useId, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '../components/EmptyState';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { RevenueBarChart, TopItemsChart } from '../components/ReportCharts';
+import { MaterialsSpendCard, ProfitSummaryCard, SalesBreakdownCard } from '../components/ReportSummary';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
@@ -29,7 +30,7 @@ import {
   toDateInput,
   type ReportRangePreset,
 } from '../lib/format';
-import type { Expense, Order, OrderChannel, PaymentMethod } from '../types/models';
+import type { Expense, Order } from '../types/models';
 
 const NO_ORDERS: Order[] = [];
 const NO_EXPENSES: Expense[] = [];
@@ -45,9 +46,6 @@ const RANGE_PILLS: { key: RangeKey; label: string }[] = [
   { key: 'month', label: 'Bulan Ini' },
   { key: 'custom', label: 'Pilih' },
 ];
-const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'qris', 'ojol'];
-const CHANNELS: OrderChannel[] = ['dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood'];
-
 const CARD = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
 const SECONDARY_BUTTON = 'min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const FIELD =
@@ -161,18 +159,6 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
         </div>
       </form>
     </Sheet>
-  );
-}
-
-function SummaryRow({ label, hint, value, strong }: { label: string; hint?: string; value: string; strong?: boolean }) {
-  return (
-    <div className={`flex items-start justify-between gap-3 ${strong ? 'border-t border-stone-200 pt-2' : ''}`}>
-      <dt className="min-w-0">
-        <span className={strong ? 'font-bold' : 'text-stone-800'}>{label}</span>
-        {hint && <span className="block text-xs text-stone-600">{hint}</span>}
-      </dt>
-      <dd className={`shrink-0 font-bold tabular-nums ${strong ? 'text-lg' : ''}`}>{value}</dd>
-    </div>
   );
 }
 
@@ -310,7 +296,6 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
     rangeLabel = from === to ? from : `${from} – ${to}`;
   }
   const hasData = orders.length > 0 || expenses.length > 0;
-  const isLoss = summary.estimasiLabaBersih < 0;
 
   function selectRange(key: RangeKey) {
     setRangeKey(key);
@@ -393,104 +378,21 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         {rangeLabel}
       </p>
 
-      <div className="mt-2 grid gap-3">
-        <section className="rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs" aria-label="Omzet Kotor">
-          <div className="flex items-baseline justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm text-stone-600">Omzet Kotor</p>
-              <p className="text-xs text-stone-600">{breakdown.completedCount} pesanan selesai</p>
-            </div>
-            <p className="shrink-0 text-xl font-bold tabular-nums">{formatRupiah(summary.omzetKotor)}</p>
-          </div>
-        </section>
-        <section
-          className={`rounded-2xl border px-4 py-3 shadow-xs ${
-            isLoss ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-          }`}
-          aria-label="Estimasi Untung Bersih"
-        >
-          <div className="flex items-baseline justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">{isLoss ? 'Estimasi Rugi' : 'Estimasi Untung Bersih'}</p>
-              <p className="text-xs">Setelah modal, komisi, dan beban</p>
-            </div>
-            <p className="shrink-0 text-2xl font-bold tabular-nums">{formatRupiah(Math.abs(summary.estimasiLabaBersih))}</p>
-          </div>
-        </section>
+      <div className="mt-2">
+        <ProfitSummaryCard summary={summary} completedCount={breakdown.completedCount} />
       </div>
 
       <section className="mt-3" aria-label="Grafik Laporan">
-        <h3 className="font-bold">Grafik</h3>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <RevenueBarChart title={isSingleDay ? 'Omzet per Jam' : 'Omzet per Hari'} buckets={revenueBuckets} />
           <TopItemsChart items={topItems} />
         </div>
       </section>
 
-      <section className={`mt-3 ${CARD}`} aria-label="Hitungan Untung">
-        <h3 className="font-bold">Hitungan Untung</h3>
-        <dl className="mt-2 space-y-2 text-sm">
-          <SummaryRow label="Omzet Kotor" hint="Semua penjualan yang tidak dibatalkan" value={formatRupiah(summary.omzetKotor)} />
-          <SummaryRow
-            label="Total Modal (HPP)"
-            hint="Perkiraan biaya bahan dari semua porsi terjual"
-            value={formatRupiah(-summary.totalHpp)}
-          />
-          <SummaryRow label="Untung Kotor" value={formatRupiah(summary.labaKotor)} strong />
-          <SummaryRow
-            label="Potongan Komisi Ojol"
-            hint="Bagian yang diambil GoFood/GrabFood/ShopeeFood dari tiap pesanan"
-            value={formatRupiah(-summary.komisiOjol)}
-          />
-          <SummaryRow
-            label="Beban Operasional"
-            hint="Gas, gaji, dan pengeluaran lain selain bahan baku"
-            value={formatRupiah(-summary.bebanOperasional)}
-          />
-          <SummaryRow label="Estimasi Untung Bersih" value={formatRupiah(summary.estimasiLabaBersih)} strong />
-        </dl>
-      </section>
-
-      <section className={`mt-3 ${CARD}`} aria-label="Belanja Bahan Baku">
-        <div className="flex items-baseline justify-between gap-3">
-          <h3 className="font-bold text-stone-900">Belanja Bahan Baku</h3>
-          <p className="shrink-0 text-lg font-bold tabular-nums text-stone-900">{formatRupiah(summary.belanjaBahanBaku)}</p>
-        </div>
-        <p className="mt-1 text-sm text-stone-600">
-          Uang keluar untuk belanja bahan. Tidak dikurangkan lagi dari untung karena modal bahan sudah dihitung per porsi.
-        </p>
-      </section>
-
-      <section className={`mt-3 ${CARD}`} aria-label="Rincian Pembayaran dan Saluran">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div aria-label="Per Cara Bayar">
-            <h3 className="font-bold">Per Cara Bayar</h3>
-            <dl className="mt-2 space-y-2 text-sm">
-              {PAYMENT_METHODS.map((method) => (
-                <SummaryRow
-                  key={method}
-                  label={PAYMENT_METHOD_LABELS[method]}
-                  hint={`${breakdown.byPaymentMethod[method].count} pesanan`}
-                  value={formatRupiah(breakdown.byPaymentMethod[method].total)}
-                />
-              ))}
-            </dl>
-          </div>
-          <div className="border-t border-stone-200 pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4" aria-label="Per Saluran">
-            <h3 className="font-bold">Per Saluran</h3>
-            <dl className="mt-2 space-y-2 text-sm">
-              {CHANNELS.map((channel) => (
-                <SummaryRow
-                  key={channel}
-                  label={CHANNEL_LABELS[channel]}
-                  hint={`${breakdown.byChannel[channel].count} pesanan`}
-                  value={formatRupiah(breakdown.byChannel[channel].total)}
-                />
-              ))}
-            </dl>
-          </div>
-        </div>
-      </section>
+      <div className="mt-3 grid gap-3">
+        <MaterialsSpendCard amount={summary.belanjaBahanBaku} />
+        <SalesBreakdownCard breakdown={breakdown} />
+      </div>
 
       <button
         type="button"
