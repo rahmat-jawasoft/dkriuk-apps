@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Package, Plus, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import { Package, Plus, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
 import { EmptyState } from '../components/EmptyState';
@@ -18,7 +18,13 @@ import {
 import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
 import { formatQty, formatRupiah, parseQty, qtyToInput } from '../lib/format';
-import { DEFAULT_STOCK_CATEGORIES, groupStockItems, STOCK_CATEGORY_MAX_LENGTH, UNCATEGORIZED_STOCK } from '../lib/stockCategories';
+import {
+  DEFAULT_STOCK_CATEGORIES,
+  groupStockItems,
+  normalizeStockCategory,
+  STOCK_CATEGORY_MAX_LENGTH,
+  UNCATEGORIZED_STOCK,
+} from '../lib/stockCategories';
 import type { Category, MenuItem, MenuStockLink, StockItem } from '../types/models';
 
 /** Bahan terhapus disembunyikan dari daftar stok, pilihan resep, dan kasir. */
@@ -33,6 +39,44 @@ export function visibleMenuStockLinks(
 ): MenuStockLink[] {
   const availableIds = new Set(items.map((item) => item.id));
   return links.filter((link) => availableIds.has(link.stock_item_id)).map((link) => ({ ...link }));
+}
+
+/** Filter kategori kosong berarti semua kategori. */
+export const ALL_STOCK_CATEGORIES = '';
+
+export type StockStatus = 'ok' | 'low' | 'out' | 'inactive';
+export type StockStatusFilter = 'all' | StockStatus;
+
+/** Kunci kategori sama dengan label kelompok di groupStockItems, tanpa membedakan kapital. */
+export function stockCategoryKey(item: StockItem): string {
+  return normalizeStockCategory(item.category_name)?.toLocaleLowerCase('id') ?? UNCATEGORIZED_STOCK.toLocaleLowerCase('id');
+}
+
+/** Status bahan mengikuti urutan badge di kartu stok. */
+export function stockStatus(item: StockItem): StockStatus {
+  if (!item.is_active) return 'inactive';
+  if (item.current_qty <= 0) return 'out';
+  if (item.current_qty <= item.min_alert_qty) return 'low';
+  return 'ok';
+}
+
+export interface StockFilterOptions {
+  search?: string;
+  category?: string;
+  status?: StockStatusFilter;
+}
+
+/** Menyaring bahan stok berdasarkan nama, kategori, dan status untuk ditampilkan di tab Stok Bahan. */
+export function filterStockItems(items: readonly StockItem[], options: StockFilterOptions = {}): StockItem[] {
+  const keyword = (options.search ?? '').trim().toLocaleLowerCase('id');
+  const category = options.category ?? ALL_STOCK_CATEGORIES;
+  const status = options.status ?? 'all';
+  return items.filter(
+    (item) =>
+      (category === ALL_STOCK_CATEGORIES || stockCategoryKey(item) === category) &&
+      (status === 'all' || stockStatus(item) === status) &&
+      (keyword === '' || item.name.toLocaleLowerCase('id').includes(keyword)),
+  );
 }
 
 const NO_CATEGORIES: Category[] = [];
@@ -1051,14 +1095,40 @@ type StockSheetState =
   | { kind: 'restock' | 'adjustment' | 'delete'; stock: StockItem }
   | null;
 
+const STOCK_STATUS_FILTERS: { key: StockStatusFilter; label: string }[] = [
+  { key: 'all', label: 'Semua' },
+  { key: 'low', label: 'Menipis' },
+  { key: 'out', label: 'Habis' },
+  { key: 'ok', label: 'Aman' },
+  { key: 'inactive', label: 'Tidak dipakai' },
+];
+
 function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockItem[] }) {
   const { showToast } = useToast();
   const [sheet, setSheet] = useState<StockSheetState>(null);
-  const groups = groupStockItems(stockItems);
-  const existingNames = groups.map(group => group.label).filter(label => label !== UNCATEGORIZED_STOCK);
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState(ALL_STOCK_CATEGORIES);
+  const [statusFilter, setStatusFilter] = useState<StockStatusFilter>('all');
+
+  const allGroups = groupStockItems(stockItems);
+  const existingNames = allGroups.map(group => group.label).filter(label => label !== UNCATEGORIZED_STOCK);
   const categoryNames = [...existingNames, ...DEFAULT_STOCK_CATEGORIES.filter(label =>
     !existingNames.some(existing => existing.toLocaleLowerCase('id') === label.toLocaleLowerCase('id')),
   )];
+  const categoryOptions = allGroups.map(group => ({ key: group.label.toLocaleLowerCase('id'), label: group.label }));
+  // Kategori yang dipilih bisa hilang saat bahan diubah; kembalikan ke "Semua" agar daftar tidak kosong tanpa sebab.
+  const activeCategory = categoryFilter === ALL_STOCK_CATEGORIES || categoryOptions.some(option => option.key === categoryFilter)
+    ? categoryFilter
+    : ALL_STOCK_CATEGORIES;
+  const filteredItems = filterStockItems(stockItems, { search, category: activeCategory, status: statusFilter });
+  const groups = groupStockItems(filteredItems);
+  const isFiltering = search.trim() !== '' || activeCategory !== ALL_STOCK_CATEGORIES || statusFilter !== 'all';
+
+  function resetFilters() {
+    setSearch('');
+    setCategoryFilter(ALL_STOCK_CATEGORIES);
+    setStatusFilter('all');
+  }
 
   return (
     <div className="mt-3">
@@ -1071,7 +1141,81 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
         Tambah Bahan Stok
       </button>
 
-      {groups.length === 0 ? (
+      {stockItems.length > 0 && (
+        <>
+          <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200">
+            <Search size={20} className="shrink-0 text-stone-500" aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Cari bahan stok"
+              placeholder="Cari bahan..."
+              autoComplete="off"
+              className="w-full min-w-0 bg-transparent py-2 text-base text-stone-900 outline-none placeholder:text-stone-400"
+            />
+          </div>
+
+          <p className="mt-3 text-xs font-semibold text-stone-600">Kategori Bahan</p>
+          <div role="tablist" aria-label="Kategori bahan" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+            {[{ key: ALL_STOCK_CATEGORIES, label: 'Semua' }, ...categoryOptions].map((option) => {
+              const isSelected = option.key === activeCategory;
+              return (
+                <button
+                  key={option.key || 'all'}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setCategoryFilter(option.key)}
+                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
+                    isSelected ? 'bg-orange-700 text-white' : 'bg-stone-100 text-stone-800'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="mt-3 text-xs font-semibold text-stone-600">Status Stok</p>
+          <div role="tablist" aria-label="Status stok" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+            {STOCK_STATUS_FILTERS.map((option) => {
+              const isSelected = option.key === statusFilter;
+              return (
+                <button
+                  key={option.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setStatusFilter(option.key)}
+                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
+                    isSelected ? 'bg-orange-700 text-white' : 'bg-stone-100 text-stone-800'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {isFiltering && (
+            <div className="mt-3 flex items-center justify-between gap-2 text-sm text-stone-600">
+              <p>
+                Menampilkan {filteredItems.length} dari {stockItems.length} bahan
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="min-h-9 shrink-0 rounded-lg px-2 font-semibold text-orange-700 hover:bg-orange-50"
+              >
+                Tampilkan Semua
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {stockItems.length === 0 ? (
         <div className={`mt-3 ${CARD_BASE}`}>
           <EmptyState
             variant="plain"
@@ -1081,6 +1225,20 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
             action={
               <button type="button" onClick={() => setSheet({ kind: 'form', stock: null })} className={`w-full ${SECONDARY_BUTTON}`}>
                 Tambah Bahan Stok
+              </button>
+            }
+          />
+        </div>
+      ) : groups.length === 0 ? (
+        <div className={`mt-3 ${CARD_BASE}`}>
+          <EmptyState
+            variant="plain"
+            icon={Search}
+            title="Bahan tidak ditemukan"
+            description="Coba kata lain atau ubah filter kategori dan status."
+            action={
+              <button type="button" onClick={resetFilters} className={`w-full ${SECONDARY_BUTTON}`}>
+                Tampilkan Semua Bahan
               </button>
             }
           />

@@ -1,11 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { activeStockItems, DeleteStockSheet, visibleMenuStockLinks } from './InventoryPage';
+import {
+  activeStockItems,
+  ALL_STOCK_CATEGORIES,
+  DeleteStockSheet,
+  filterStockItems,
+  stockCategoryKey,
+  stockStatus,
+  visibleMenuStockLinks,
+} from './InventoryPage';
 import type { StockItem } from '../types/models';
 
 const NOW = '2026-12-04T03:00:00.000Z';
 
-function stok(id: string, nama: string, isDeleted?: boolean): StockItem {
+function stok(id: string, nama: string, isDeleted?: boolean, extra: Partial<StockItem> = {}): StockItem {
   return {
     id,
     store_id: 'toko-1',
@@ -16,6 +24,7 @@ function stok(id: string, nama: string, isDeleted?: boolean): StockItem {
     is_active: true,
     is_deleted: isDeleted,
     updated_at: NOW,
+    ...extra,
   };
 }
 
@@ -51,5 +60,40 @@ describe('hapus bahan stok di halaman Stok', () => {
     expect(html).toContain('Riwayat mutasi stok');
     expect(html).toContain('Batal');
     expect(html).toContain('>Hapus<');
+  });
+});
+
+describe('filter bahan stok di halaman Stok', () => {
+  const daftar = [
+    stok('ayam', 'Potongan Ayam', false, { category_name: 'Bahan Baku', current_qty: 20 }),
+    stok('tepung', 'Tepung Bumbu', false, { category_name: 'Bumbu', current_qty: 5 }),
+    stok('minyak', 'Minyak Goreng', false, { category_name: 'Bumbu', current_qty: 0 }),
+    stok('box', 'Box Nasi', false, { category_name: null, current_qty: 10 }),
+    stok('sedotan', 'Sedotan Lama', false, { category_name: 'Kemasan', is_active: false }),
+  ];
+
+  it('mencari nama bahan tanpa membedakan kapital dan spasi berlebih', () => {
+    expect(filterStockItems(daftar, { search: '  ayam ' }).map((item) => item.id)).toEqual(['ayam']);
+    expect(filterStockItems(daftar, { search: 'bumbu' }).map((item) => item.id)).toEqual(['tepung']);
+  });
+
+  it('menyaring berdasarkan kategori, termasuk bahan tanpa kategori', () => {
+    expect(filterStockItems(daftar, { category: 'bumbu' }).map((item) => item.id)).toEqual(['tepung', 'minyak']);
+    expect(filterStockItems(daftar, { category: stockCategoryKey(daftar[3]) }).map((item) => item.id)).toEqual(['box']);
+    expect(stockCategoryKey(daftar[3])).toBe('tanpa kategori');
+    expect(filterStockItems(daftar, { category: ALL_STOCK_CATEGORIES })).toHaveLength(daftar.length);
+  });
+
+  it('menentukan status bahan mengikuti badge kartu stok dan menyaring sesuai status', () => {
+    expect(daftar.map(stockStatus)).toEqual(['ok', 'low', 'out', 'ok', 'inactive']);
+    expect(filterStockItems(daftar, { status: 'low' }).map((item) => item.id)).toEqual(['tepung']);
+    expect(filterStockItems(daftar, { status: 'out' }).map((item) => item.id)).toEqual(['minyak']);
+    expect(filterStockItems(daftar, { status: 'ok' }).map((item) => item.id)).toEqual(['ayam', 'box']);
+    expect(filterStockItems(daftar, { status: 'inactive' }).map((item) => item.id)).toEqual(['sedotan']);
+  });
+
+  it('menggabungkan pencarian, kategori, dan status', () => {
+    expect(filterStockItems(daftar, { category: 'bumbu', status: 'out' }).map((item) => item.id)).toEqual(['minyak']);
+    expect(filterStockItems(daftar, { search: 'box', category: 'bumbu' })).toEqual([]);
   });
 });
