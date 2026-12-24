@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Dkriuk - Kasir & Keuangan Ayam Goreng: skema database Supabase (PostgreSQL)
+-- Kiosku - Kasir & Keuangan Warung: skema database Supabase (PostgreSQL)
 --
 -- Cara pakai: buka Supabase Dashboard -> SQL Editor -> tempel SELURUH isi file ini -> Run.
 -- Aman dijalankan ulang: tabel yang sudah ada tidak dibuat ulang dan datanya tidak dihapus.

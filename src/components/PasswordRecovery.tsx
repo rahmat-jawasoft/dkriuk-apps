@@ -108,7 +108,7 @@ export function PasswordRecoveryPage() {
   const goHome = () => window.location.replace('/');
   return (
     <main className="mx-auto min-h-dvh max-w-lg bg-cream p-4 text-stone-900 sm:border-x sm:border-stone-200">
-      <h1 className="mt-6 text-xl font-bold">Pemulihan akun Dkriuk</h1>
+      <h1 className="mt-6 text-xl font-bold">Pemulihan akun Kiosku</h1>
       <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
         {state === 'checking' && <p role="status">Memeriksa tautan...</p>}
         {state === 'invalid' && <p role="alert" className="mb-3 text-sm text-red-700">{INVALID_RECOVERY_LINK}</p>}
@@ -126,7 +126,7 @@ export function PasswordRecoveryPage() {
             <button type="button" disabled={busy} className={secondary} onClick={goHome}>Batal</button>
           </form>
         )}
-        {state === 'done' && <><p role="status">Kata sandi akun toko sudah diganti. Gunakan kata sandi baru saat masuk lagi.</p><button type="button" onClick={goHome} className={primary}>Kembali ke Dkriuk</button></>}
+        {state === 'done' && <><p role="status">Kata sandi akun toko sudah diganti. Gunakan kata sandi baru saat masuk lagi.</p><button type="button" onClick={goHome} className={primary}>Kembali ke Kiosku</button></>}
       </section>
     </main>
   );

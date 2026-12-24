@@ -58,9 +58,9 @@ export function SetupPage({ initialMode }: { initialMode: 'signup' | 'signin' })
   return (
     <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-cream px-4 py-8 text-stone-900 sm:border-x sm:border-stone-200">
       <div className="mb-6 text-center">
-        <img src="/dkriuk-192.png" width={80} height={80} alt="" className="mx-auto mb-4 rounded-3xl" />
-        <h1 className="text-2xl font-bold">Dkriuk</h1>
-        <p className="mt-1 text-stone-600">Kasir &amp; keuangan gerobak ayam goreng</p>
+        <img src="/kiosku-192.png" width={80} height={80} alt="" className="mx-auto mb-4 rounded-3xl" />
+        <h1 className="text-2xl font-bold">Kiosku</h1>
+        <p className="mt-1 text-stone-600">Kasir &amp; keuangan warung</p>
       </div>
 
       {!canHashPin && (

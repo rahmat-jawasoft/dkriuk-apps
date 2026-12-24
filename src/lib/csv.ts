@@ -141,11 +141,11 @@ export function buildReportCsv({ storeName, range, summary, breakdown, orders, e
   return toCsv(rows);
 }
 
-/** Nama file memakai tanggal LOKAL rentangnya, mis. laporan-ayam-goreng-261201-261204.csv. */
+/** Nama file memakai tanggal LOKAL rentangnya, mis. laporan-kiosku-261201-261204.csv. */
 export function reportFileName(range: DateRange): string {
   const from = localDateKey(range.start);
   const to = localDateKey(range.end);
-  return `laporan-ayam-goreng-${from === to ? from : `${from}-${to}`}.csv`;
+  return `laporan-kiosku-${from === to ? from : `${from}-${to}`}.csv`;
 }
 
 /** Mengunduh teks CSV lewat browser. Awalan BOM membuat Excel membaca huruf sebagai UTF-8. */

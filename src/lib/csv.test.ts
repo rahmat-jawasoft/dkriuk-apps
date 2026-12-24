@@ -201,7 +201,7 @@ describe('buildReportCsv', () => {
   });
 
   it('nama file memakai tanggal lokal rentangnya', () => {
-    expect(reportFileName(range)).toBe('laporan-ayam-goreng-261201-261204.csv');
-    expect(reportFileName(getCustomRange(new Date(2026, 11, 4), new Date(2026, 11, 4)))).toBe('laporan-ayam-goreng-261204.csv');
+    expect(reportFileName(range)).toBe('laporan-kiosku-261201-261204.csv');
+    expect(reportFileName(getCustomRange(new Date(2026, 11, 4), new Date(2026, 11, 4)))).toBe('laporan-kiosku-261204.csv');
   });
 });

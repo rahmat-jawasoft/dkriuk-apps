@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Offline-first PWA kasir/keuangan for a fried-chicken stall (Indonesian UI, React 19 + TypeScript strict + Vite + Tailwind 4 + Dexie/IndexedDB, optional Supabase sync). No README or linter; verify with tests and `tsc`.
+Offline-first PWA kasir/keuangan untuk warung, aplikasi "Kiosku" (data contoh menu ayam goreng; Indonesian UI, React 19 + TypeScript strict + Vite + Tailwind 4 + Dexie/IndexedDB, optional Supabase sync). No README or linter; verify with tests and `tsc`.
 
 ## Commands
 

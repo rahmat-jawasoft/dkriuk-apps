@@ -9,11 +9,11 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['dkriuk-192.png', 'dkriuk-512.png'],
+      includeAssets: ['kiosku-192.png', 'kiosku-512.png'],
       manifest: {
-        name: 'Dkriuk - Kasir Ayam Goreng',
-        short_name: 'Dkriuk',
-        description: 'Aplikasi kasir dan keuangan gerobak ayam goreng. Tetap jalan tanpa internet.',
+        name: 'Kiosku - Kasir & Keuangan Warung',
+        short_name: 'Kiosku',
+        description: 'Aplikasi kasir dan keuangan warung. Tetap jalan tanpa internet.',
         lang: 'id',
         theme_color: '#ea580c',
         background_color: '#FFFBF7',
@@ -21,9 +21,9 @@ export default defineConfig({
         orientation: 'portrait',
         start_url: '/',
         icons: [
-          { src: 'dkriuk-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'dkriuk-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'dkriuk-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'kiosku-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'kiosku-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'kiosku-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  /* Warna khas Dkriuk: latar hangat dan aksen oranye yang lolos kontras AA untuk teks. */
+  /* Warna khas Kiosku: latar hangat dan aksen oranye yang lolos kontras AA untuk teks. */
   --color-cream: #fffbf7;
   --color-brand: #c2410c;
 }
