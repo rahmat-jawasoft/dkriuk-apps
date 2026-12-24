@@ -4,6 +4,7 @@ import { useId, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '../components/EmptyState';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { RevenueBarChart, TopItemsChart } from '../components/ReportCharts';
+import { OrderCard, describeItems } from '../components/ReportOrderCard';
 import { MaterialsSpendCard, ProfitSummaryCard, SalesBreakdownCard } from '../components/ReportSummary';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
@@ -19,7 +20,6 @@ import {
 } from '../lib/calculations';
 import { buildReportCsv, downloadCsv, reportFileName } from '../lib/csv';
 import {
-  CHANNEL_LABELS,
   formatRupiah,
   formatTanggal,
   formatTanggalSaja,
@@ -46,7 +46,6 @@ const RANGE_PILLS: { key: RangeKey; label: string }[] = [
   { key: 'month', label: 'Bulan Ini' },
   { key: 'custom', label: 'Pilih' },
 ];
-const CARD = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
 const SECONDARY_BUTTON = 'min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 const FIELD =
   'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
@@ -56,11 +55,6 @@ const VOID_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   PESANAN_SUDAH_DIBATALKAN: 'Pesanan ini sudah dibatalkan.',
   PESANAN_TIDAK_DITEMUKAN: 'Pesanan tidak ditemukan.',
 };
-
-/** Ringkasan isi pesanan dalam satu baris, mis. "2x Ayam Goreng Krispi, 1x Es Teh Manis". */
-function describeItems(order: Order): string {
-  return order.items.map((item) => `${item.qty}x ${item.name}`).join(', ');
-}
 
 interface VoidOrderSheetProps {
   order: Order;
@@ -159,64 +153,6 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
         </div>
       </form>
     </Sheet>
-  );
-}
-
-interface OrderCardProps {
-  order: Order;
-  onVoid: () => void;
-  onShowReceipt: () => void;
-}
-
-function OrderCard({ order, onVoid, onShowReceipt }: OrderCardProps) {
-  const isVoided = order.status === 'voided';
-  return (
-    <li className={CARD}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-semibold tabular-nums">{order.order_number}</p>
-          {(isVoided || order.extra_sauce === true) && (
-            <span className="mt-1 flex flex-wrap gap-1">
-              {isVoided && (
-                <span className="inline-block rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
-                  Dibatalkan
-                </span>
-              )}
-              {order.extra_sauce === true && (
-                <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                  Saus Lebih
-                </span>
-              )}
-            </span>
-          )}
-        </div>
-        <p className={`shrink-0 font-bold tabular-nums ${isVoided ? 'text-stone-500 line-through' : ''}`}>
-          {formatRupiah(order.total_revenue)}
-        </p>
-      </div>
-      <p className="mt-1 text-xs text-stone-600">
-        {formatTanggal(order.created_at)} • {CHANNEL_LABELS[order.channel]} • {PAYMENT_METHOD_LABELS[order.payment_method]} •{' '}
-        {order.cashier_name}
-      </p>
-      <p className="mt-1 line-clamp-2 text-sm break-words text-stone-800">{describeItems(order)}</p>
-      {isVoided && order.void_reason && <p className="mt-1 text-sm break-words text-red-700">Alasan: {order.void_reason}</p>}
-
-      <div className={`mt-3 grid gap-2 ${isVoided ? 'grid-cols-1' : 'grid-cols-2'}`}>
-        <button type="button" onClick={onShowReceipt} aria-label={`Lihat struk ${order.order_number}`} className={SECONDARY_BUTTON}>
-          Lihat Struk
-        </button>
-        {!isVoided && (
-          <button
-            type="button"
-            onClick={onVoid}
-            aria-label={`Batalkan pesanan ${order.order_number}`}
-            className="min-h-11 rounded-xl border border-red-200 bg-red-50 px-4 font-semibold text-red-700 hover:bg-red-100"
-          >
-            Batalkan
-          </button>
-        )}
-      </div>
-    </li>
   );
 }
 
