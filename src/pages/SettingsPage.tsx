@@ -22,6 +22,7 @@ import { logoutCloudStore } from '../lib/deviceLogout';
 import { formatQty, formatTanggal } from '../lib/format';
 import { compressQrisImage, QRIS_ERROR_MESSAGES, QrisImageError } from '../lib/image';
 import { isCloudConfigured, PASSWORD_RESET_PATH, supabase, type CloudUser } from '../lib/supabase';
+import { isExtraSauceStock } from '../lib/stockCategories';
 import { CLOUD_SETUP_ERROR_MESSAGES, CloudSetupError, connectLocalStoreToCloud, createSupabaseRemote } from '../lib/sync';
 import { describeTelegramError } from '../lib/telegram';
 import { retryTelegramOutbox, sendTelegramTest } from '../lib/telegramOutbox';
@@ -61,7 +62,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   PIN_TIDAK_VALID: 'PIN harus 4 sampai 6 angka.',
   PIN_TERLALU_MUDAH: 'PIN 1234 dan 0000 adalah PIN bawaan yang diketahui semua orang. Pakai PIN lain.',
   PIN_SUDAH_DIPAKAI: 'PIN ini sudah dipakai staf lain. Pakai PIN lain.',
-  STOK_SAUS_TIDAK_VALID: 'Bahan stok saus tidak valid atau sudah tidak aktif.',
+  STOK_SAUS_TIDAK_VALID: 'Bahan stok saus tidak valid. Pilih saus sambal atau saus tomat yang aktif.',
   PEMILIK_TERAKHIR: 'Harus ada minimal satu Pemilik yang aktif.',
   STAF_TIDAK_DITEMUKAN: 'Staf tidak ditemukan.',
   TELEGRAM_TIDAK_VALID: 'Chat ID Telegram harus angka, misalnya 123456789.',
@@ -362,7 +363,10 @@ function ExtraSauceCard() {
     NO_STOCK,
   );
   const sauceOptions = stockItems
-    .filter((stock) => stock.is_active && stock.is_deleted !== true && stock.is_packaging !== true)
+    .filter(
+      (stock) =>
+        stock.is_active && stock.is_deleted !== true && stock.is_packaging !== true && isExtraSauceStock(stock),
+    )
     .sort((a, b) => a.name.localeCompare(b.name, 'id'));
 
   const [stockItemId, setStockItemId] = useState(store.extra_sauce_stock?.stock_item_id ?? '');
@@ -370,11 +374,12 @@ function ExtraSauceCard() {
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
+  const activeStockItemId = sauceOptions.some((stock) => stock.id === stockItemId) ? stockItemId : '';
   const qty = Number(qtyText.trim().replace(',', '.'));
-  const selectedStock = sauceOptions.find((stock) => stock.id === stockItemId) ?? null;
+  const selectedStock = sauceOptions.find((stock) => stock.id === activeStockItemId) ?? null;
   const isChanged =
-    stockItemId !== (store.extra_sauce_stock?.stock_item_id ?? '') ||
-    (stockItemId !== '' && qty !== store.extra_sauce_stock?.qty);
+    activeStockItemId !== (store.extra_sauce_stock?.stock_item_id ?? '') ||
+    (activeStockItemId !== '' && qty !== store.extra_sauce_stock?.qty);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -384,10 +389,10 @@ function ExtraSauceCard() {
     try {
       await updateStore({
         storeId: store.id,
-        extraSauceStock: stockItemId === '' ? null : { stockItemId, qty },
+        extraSauceStock: activeStockItemId === '' ? null : { stockItemId: activeStockItemId, qty },
       });
       showToast(
-        stockItemId === ''
+        activeStockItemId === ''
           ? 'Saus lebih tidak memotong stok'
           : `Saus lebih memotong stok ${selectedStock?.name ?? 'bahan'}`,
       );
@@ -401,8 +406,8 @@ function ExtraSauceCard() {
     <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Saus Lebih">
       <h3 className="font-bold">Saus Lebih</h3>
       <p className={HINT}>
-        Bahan stok yang berkurang tiap pembeli minta saus/sambal dilebihkan di kasir. Pilih "Tidak memotong stok" jika
-        saus lebih hanya dicatat di struk.
+        Stok yang berkurang tiap pembeli minta saus lebih hanya dari saus sambal atau saus tomat. Pilih "Tidak memotong
+        stok" jika saus lebih hanya dicatat di struk.
       </p>
 
       <label htmlFor={stockFieldId} className={`mt-3 ${LABEL}`}>
@@ -410,7 +415,7 @@ function ExtraSauceCard() {
       </label>
       <select
         id={stockFieldId}
-        value={stockItemId}
+        value={activeStockItemId}
         onChange={(event) => setStockItemId(event.target.value)}
         className={`mt-1 ${FIELD}`}
       >
@@ -422,10 +427,12 @@ function ExtraSauceCard() {
         ))}
       </select>
       {sauceOptions.length === 0 && (
-        <p className={HINT}>Belum ada bahan stok aktif selain kemasan. Tambah dulu di tab Stok.</p>
+        <p className={HINT}>
+          Belum ada bahan stok saus sambal atau saus tomat yang aktif. Tambah dulu di tab Stok.
+        </p>
       )}
 
-      {stockItemId !== '' && (
+      {activeStockItemId !== '' && (
         <>
           <label htmlFor={qtyFieldId} className={`mt-4 ${LABEL}`}>
             Jumlah Berkurang per Saus Lebih

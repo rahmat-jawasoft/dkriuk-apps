@@ -35,7 +35,7 @@ import type {
   Store,
   SyncQueueItem,
 } from '../types/models';
-import { normalizeStockCategory, STOCK_CATEGORY_MAX_LENGTH } from '../lib/stockCategories';
+import { isExtraSauceStock, normalizeStockCategory, STOCK_CATEGORY_MAX_LENGTH } from '../lib/stockCategories';
 import { buildTelegramOutboxItem, isTelegramConfigured } from '../lib/telegram';
 import { db } from './dexie';
 
@@ -974,7 +974,7 @@ export async function updateStore(input: UpdateStoreInput): Promise<Store> {
       const stock = await db.stock_items.get(input.extraSauceStock.stockItemId);
       if (
         !stock || stock.store_id !== input.storeId || !stock.is_active || stock.is_deleted === true ||
-        stock.is_packaging === true || input.extraSauceStock.qty > 10000
+        stock.is_packaging === true || !isExtraSauceStock(stock) || input.extraSauceStock.qty > 10000
       ) {
         throw new ActionError('STOK_SAUS_TIDAK_VALID');
       }

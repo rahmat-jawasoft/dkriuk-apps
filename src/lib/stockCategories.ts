@@ -9,6 +9,13 @@ export function normalizeStockCategory(value?: string | null): string | null {
   return label && label.toLocaleLowerCase('id') !== UNCATEGORIZED_STOCK.toLocaleLowerCase('id') ? label : null;
 }
 
+/** Saus yang boleh dipotong stoknya untuk permintaan "Saus Lebih": saus sambal atau saus tomat saja. */
+export function isExtraSauceStock(stock: Pick<StockItem, 'name'>): boolean {
+  const name = stock.name.toLocaleLowerCase('id');
+  const isSauce = /saus|saos/.test(name);
+  return name.includes('sambal') || (isSauce && name.includes('tomat'));
+}
+
 /** Urutan sama di daftar stok dan pilihan resep. Nama kategori tidak mengubah id bahan. */
 export function groupStockItems(items: readonly StockItem[]) {
   const groups = new Map<string, { label: string; items: StockItem[] }>();

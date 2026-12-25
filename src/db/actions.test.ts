@@ -1120,6 +1120,8 @@ describe('completeOrder: saus lebih', () => {
       sambal,
       { ...sambal, id: 'saus-mati', is_active: false },
       { ...sambal, id: 'box-saus', is_packaging: true },
+      { ...sambal, id: 'ayam-potong', name: 'Potongan Ayam' },
+      { ...sambal, id: 'saus-tomat', name: 'Saus Tomat' },
     ]);
 
     await expect(
@@ -1132,11 +1134,16 @@ describe('completeOrder: saus lebih', () => {
       updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'box-saus', qty: 1 } }),
     ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
     await expect(
+      updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'ayam-potong', qty: 1 } }),
+    ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
+    await expect(
       updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 0 } }),
     ).rejects.toMatchObject({ code: 'STOK_SAUS_TIDAK_VALID' });
 
     const saved = await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'sambal', qty: 0.5 } });
     expect(saved.extra_sauce_stock).toEqual({ stock_item_id: 'sambal', qty: 0.5 });
+    const savedTomat = await updateStore({ storeId: STORE_ID, extraSauceStock: { stockItemId: 'saus-tomat', qty: 1 } });
+    expect(savedTomat.extra_sauce_stock).toEqual({ stock_item_id: 'saus-tomat', qty: 1 });
 
     const cleared = await updateStore({ storeId: STORE_ID, extraSauceStock: null });
     expect(cleared.extra_sauce_stock).toBeNull();
