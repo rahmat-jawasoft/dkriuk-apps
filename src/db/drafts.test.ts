@@ -10,7 +10,7 @@ beforeEach(async () => {
 });
 
 describe('draft pesanan', () => {
-  it('menyimpan draft lokal tanpa masuk antrean sync', async () => {
+  it('menyimpan draft dan mengantrekannya untuk sinkronisasi cloud', async () => {
     const draft = await saveOrderDraft({
       storeId: STORE_ID,
       label: '  Bu Budi  ',
@@ -31,6 +31,7 @@ describe('draft pesanan', () => {
       store_id: STORE_ID,
       label: 'Bu Budi',
       channel: 'takeaway',
+      is_deleted: false,
       lines: [
         {
           menu_item_id: 'menu-1',
@@ -43,7 +44,13 @@ describe('draft pesanan', () => {
       ],
     });
     expect(await db.order_drafts.count()).toBe(1);
-    expect(await db.sync_queue.count()).toBe(0);
+    const queue = await db.sync_queue.toArray();
+    expect(queue).toHaveLength(1);
+    expect(queue[0]).toMatchObject({
+      table_name: 'order_drafts',
+      record_id: draft.id,
+      payload: { ...draft },
+    });
   });
 
   it('menolak draft tanpa baris pesanan', async () => {
@@ -80,7 +87,7 @@ describe('draft pesanan', () => {
     expect(drafts.map((draft) => draft.label)).toEqual(['Kedua', 'Pertama']);
   });
 
-  it('menghapus draft berdasarkan id', async () => {
+  it('menghapus draft secara soft-delete dan mengantrekan perubahannya', async () => {
     const draft = await saveOrderDraft({
       storeId: STORE_ID,
       label: '',
@@ -90,6 +97,10 @@ describe('draft pesanan', () => {
 
     await deleteOrderDraft(draft.id);
 
-    expect(await db.order_drafts.count()).toBe(0);
+    expect(await listOrderDrafts(STORE_ID)).toEqual([]);
+    expect(await db.order_drafts.get(draft.id)).toMatchObject({ is_deleted: true });
+    const queue = await db.sync_queue.where('[table_name+record_id]').equals(['order_drafts', draft.id]).toArray();
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload).toMatchObject({ id: draft.id, is_deleted: true });
   });
 });

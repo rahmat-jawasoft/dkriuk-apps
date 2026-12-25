@@ -15,6 +15,7 @@ export const PUSH_TABLE_ORDER: readonly SyncTableName[] = [
   'categories',
   'stock_items',
   'menu_items',
+  'order_drafts',
   'shifts',
   'orders',
   'expenses',

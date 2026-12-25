@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addExpense, completeOrder, linkStoreToOwner, openShift, saveRecord, saveStaff, type SyncTableName } from '../db/actions';
+import {
+  addExpense,
+  completeOrder,
+  deleteOrderDraft,
+  linkStoreToOwner,
+  listOrderDrafts,
+  openShift,
+  saveOrderDraft,
+  saveRecord,
+  saveStaff,
+  type SyncTableName,
+} from '../db/actions';
 import { verifyPin } from './crypto';
 import { db, type PullCursor } from '../db/dexie';
 import { createLocalStore } from '../db/seed';
@@ -107,7 +118,7 @@ describe('sortQueueForPush', () => {
     ]);
   });
 
-  it('urutan lengkap ke-9 tabel: induk dulu, anak belakangan', () => {
+  it('urutan lengkap ke-10 tabel: induk dulu, anak belakangan', () => {
     const shuffled = [...PUSH_TABLE_ORDER].reverse().map((table, index) => item(index + 1, table));
 
     expect(sortQueueForPush(shuffled).map((row) => row.table_name)).toEqual([
@@ -116,6 +127,7 @@ describe('sortQueueForPush', () => {
       'categories',
       'stock_items',
       'menu_items',
+      'order_drafts',
       'shifts',
       'orders',
       'expenses',
@@ -132,7 +144,7 @@ describe('sortQueueForPush', () => {
 });
 
 describe('linkStoreToOwner (simulasi "Hubungkan ke Akun Cloud")', () => {
-  it('store.id tidak berubah, owner_user_id berubah, dan sync_queue berisi tepat 1 baris untuk setiap record di ke-9 tabel', async () => {
+  it('store.id tidak berubah, owner_user_id berubah, dan sync_queue berisi tepat 1 baris untuk setiap record di semua tabel sync', async () => {
     const store = await createLocalStore();
     const before = await tableCounts();
 
@@ -195,7 +207,9 @@ describe('pushQueue', () => {
 
     const result = await pushQueue(remote);
 
-    expect(remote.calls.map((call) => call.table)).toEqual([...PUSH_TABLE_ORDER]);
+    expect(remote.calls.map((call) => call.table)).toEqual(
+      PUSH_TABLE_ORDER.filter((table) => table !== 'order_drafts'),
+    );
     // 15 record data contoh + 1 shift + 1 order + 1 pengeluaran + 2 mutasi stok.
     expect(result).toEqual({ pushed: 20, failed: 0, abortedBy: null });
     expect(await db.sync_queue.count()).toBe(0);
@@ -349,6 +363,76 @@ describe('pushQueue', () => {
     expect(remote.calls.map((call) => call.table)).toEqual(['stock_items', 'orders', 'stock_movements']);
     expect(remote.count('orders')).toBe(2);
     expect(await db.sync_queue.count()).toBe(0);
+  });
+});
+
+describe('sinkronisasi draft pesanan', () => {
+  it('draft toko lokal ikut terkirim saat dihubungkan dan penghapusannya tersebar sebagai soft-delete', async () => {
+    const store = await createLocalStore();
+    const menu = (await db.menu_items.toArray())[0];
+    const draft = await saveOrderDraft({
+      storeId: store.id,
+      label: 'Bu Budi',
+      channel: 'takeaway',
+      lines: [
+        {
+          menu_item_id: menu.id,
+          name: menu.name,
+          variant_name: null,
+          sambal_option: null,
+          note: '',
+          qty: 1,
+        },
+      ],
+    });
+    await linkStoreToOwner(store.id, USER_ID);
+    const remote = new FakeRemote();
+
+    await pushQueue(remote);
+    expect(remote.tables.get('order_drafts')?.get(draft.id)).toMatchObject({
+      label: 'Bu Budi',
+      is_deleted: false,
+    });
+
+    remote.calls = [];
+    await deleteOrderDraft(draft.id);
+    await pushQueue(remote);
+    expect(remote.calls.map((call) => call.table)).toEqual(['order_drafts']);
+    expect(remote.tables.get('order_drafts')?.get(draft.id)).toMatchObject({ is_deleted: true });
+  });
+
+  it('HP pengganti menerima draft dari cloud, lalu draft terhapus tidak tampil lagi setelah sinkron', async () => {
+    const store = await createLocalStore();
+    const menu = (await db.menu_items.toArray())[0];
+    const draft = await saveOrderDraft({
+      storeId: store.id,
+      label: 'Meja 2',
+      channel: 'takeaway',
+      lines: [
+        {
+          menu_item_id: menu.id,
+          name: menu.name,
+          variant_name: null,
+          sambal_option: null,
+          note: '',
+          qty: 2,
+        },
+      ],
+    });
+    await linkStoreToOwner(store.id, USER_ID);
+    const remote = new ChangeServer();
+    await syncStore(remote, store.id, USER_ID);
+
+    await db.delete();
+    await db.open();
+    await openCloudStoreOnEmptyDevice(remote, USER_ID);
+    expect((await listOrderDrafts(store.id)).map((item) => item.id)).toEqual([draft.id]);
+
+    await deleteOrderDraft(draft.id);
+    await syncStore(remote, store.id, USER_ID);
+
+    expect(remote.tables.get('order_drafts')?.get(draft.id)).toMatchObject({ is_deleted: true });
+    expect(await listOrderDrafts(store.id)).toEqual([]);
   });
 });
 

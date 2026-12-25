@@ -120,6 +120,19 @@ create table if not exists public.menu_items (
   server_updated_at timestamptz not null default now()
 );
 
+create table if not exists public.order_drafts (
+  id uuid primary key,
+  store_id uuid not null references public.stores (id),
+  label text not null default '',
+  channel text not null check (channel in ('dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood')),
+  lines jsonb not null default '[]'::jsonb,
+  is_deleted boolean not null default false,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  server_updated_at timestamptz not null default now()
+);
+alter table public.order_drafts add column if not exists is_deleted boolean not null default false;
+
 create table if not exists public.shifts (
   id uuid primary key,
   store_id uuid not null references public.stores (id),
@@ -199,12 +212,13 @@ create index if not exists staff_pins_store_server_updated_idx on public.staff_p
 create index if not exists categories_store_server_updated_idx on public.categories (store_id, server_updated_at);
 create index if not exists stock_items_store_server_updated_idx on public.stock_items (store_id, server_updated_at);
 create index if not exists menu_items_store_server_updated_idx on public.menu_items (store_id, server_updated_at);
+create index if not exists order_drafts_store_server_updated_idx on public.order_drafts (store_id, server_updated_at);
 create index if not exists shifts_store_server_updated_idx on public.shifts (store_id, server_updated_at);
 create index if not exists orders_store_server_updated_idx on public.orders (store_id, server_updated_at);
 create index if not exists expenses_store_server_updated_idx on public.expenses (store_id, server_updated_at);
 create index if not exists stock_movements_store_server_updated_idx on public.stock_movements (store_id, server_updated_at);
 
--- ---------- Trigger server_updated_at di ke-9 tabel ----------
+-- ---------- Trigger server_updated_at di ke-10 tabel ----------
 drop trigger if exists set_server_updated_at on public.stores;
 create trigger set_server_updated_at before insert or update on public.stores
   for each row execute function public.set_server_updated_at();
@@ -223,6 +237,10 @@ create trigger set_server_updated_at before insert or update on public.stock_ite
 
 drop trigger if exists set_server_updated_at on public.menu_items;
 create trigger set_server_updated_at before insert or update on public.menu_items
+  for each row execute function public.set_server_updated_at();
+
+drop trigger if exists set_server_updated_at on public.order_drafts;
+create trigger set_server_updated_at before insert or update on public.order_drafts
   for each row execute function public.set_server_updated_at();
 
 drop trigger if exists set_server_updated_at on public.shifts;
@@ -252,6 +270,7 @@ revoke all on
   public.categories,
   public.stock_items,
   public.menu_items,
+  public.order_drafts,
   public.shifts,
   public.orders,
   public.expenses,
@@ -265,6 +284,7 @@ grant select, insert, update on
   public.categories,
   public.stock_items,
   public.menu_items,
+  public.order_drafts,
   public.shifts,
   public.orders,
   public.expenses,
@@ -278,6 +298,7 @@ alter table public.staff_pins enable row level security;
 alter table public.categories enable row level security;
 alter table public.stock_items enable row level security;
 alter table public.menu_items enable row level security;
+alter table public.order_drafts enable row level security;
 alter table public.shifts enable row level security;
 alter table public.orders enable row level security;
 alter table public.expenses enable row level security;
@@ -311,6 +332,12 @@ create policy stock_items_owner_all on public.stock_items
 
 drop policy if exists menu_items_owner_all on public.menu_items;
 create policy menu_items_owner_all on public.menu_items
+  for all to authenticated
+  using ((select auth.uid()) is not null and store_id in (select id from public.stores where owner_user_id = (select auth.uid())))
+  with check ((select auth.uid()) is not null and store_id in (select id from public.stores where owner_user_id = (select auth.uid())));
+
+drop policy if exists order_drafts_owner_all on public.order_drafts;
+create policy order_drafts_owner_all on public.order_drafts
   for all to authenticated
   using ((select auth.uid()) is not null and store_id in (select id from public.stores where owner_user_id = (select auth.uid())))
   with check ((select auth.uid()) is not null and store_id in (select id from public.stores where owner_user_id = (select auth.uid())));

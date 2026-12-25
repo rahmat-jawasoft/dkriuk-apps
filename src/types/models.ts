@@ -182,6 +182,8 @@ export interface OrderDraft {
   label: string;                  // Nama pembeli/meja (boleh kosong)
   channel: OrderChannel;
   lines: OrderDraftLine[];
+  /** Hapus sementara agar penghapusan ikut tersinkron (Supabase tidak memberi grant DELETE). */
+  is_deleted: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -205,7 +207,7 @@ export interface TelegramOutboxItem {
 // Tabel KHUSUS LOKAL di Dexie (tidak dikirim sebagai tabel ke Supabase)
 export interface SyncQueueItem {
   id?: number;                    // Auto-increment Dexie
-  table_name: 'stores' | 'staff_pins' | 'categories' | 'menu_items' | 'stock_items' | 'stock_movements' | 'shifts' | 'orders' | 'expenses';
+  table_name: 'stores' | 'staff_pins' | 'categories' | 'menu_items' | 'stock_items' | 'stock_movements' | 'shifts' | 'orders' | 'order_drafts' | 'expenses';
   record_id: string;
   payload: Record<string, unknown>; // Salinan record TERBARU
   created_at: string;

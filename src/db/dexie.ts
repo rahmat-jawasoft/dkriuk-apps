@@ -74,6 +74,10 @@ export class AppDatabase extends Dexie {
     }));
     this.version(5).stores({ telegram_outbox: 'id, store_id, created_at' });
     this.version(6).stores({ order_drafts: 'id, store_id, updated_at' });
+    this.version(7).stores({}).upgrade((tx) => tx.table('order_drafts').toCollection().modify((draft: OrderDraft) => {
+      // Draft lama belum punya penanda hapus; semua draft yang tersimpan dianggap belum dihapus.
+      if (draft.is_deleted === undefined) draft.is_deleted = false;
+    }));
   }
 }
 

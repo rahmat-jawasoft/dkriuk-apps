@@ -141,8 +141,8 @@ export interface SaveOrderDraftInput {
 }
 
 /**
- * Simpan pesanan belum selesai sebagai draft lokal (tidak masuk sync, laporan, atau stok).
- * Draft bisa dilanjutkan kapan saja dari layar Kasir.
+ * Simpan pesanan belum selesai sebagai draft dan masukkan ke antrean sync agar bisa
+ * dilanjutkan di perangkat lain dengan akun toko yang sama. Draft tidak mengubah laporan atau stok.
  */
 export async function saveOrderDraft(input: SaveOrderDraftInput): Promise<OrderDraft> {
   const lines = input.lines
@@ -156,21 +156,34 @@ export async function saveOrderDraft(input: SaveOrderDraftInput): Promise<OrderD
     label: input.label.trim().slice(0, 60),
     channel: input.channel,
     lines,
+    is_deleted: false,
     created_at: now,
     updated_at: now,
   };
-  await db.order_drafts.add(draft);
+  await db.transaction('rw', [db.order_drafts, db.sync_queue], async () => {
+    await db.order_drafts.add(draft);
+    await enqueueSync('order_drafts', draft);
+  });
   return draft;
 }
 
-/** Semua draft toko, terbaru lebih dulu. */
+/** Semua draft toko yang belum dihapus, terbaru lebih dulu. */
 export async function listOrderDrafts(storeId: string): Promise<OrderDraft[]> {
   const drafts = await db.order_drafts.where('store_id').equals(storeId).toArray();
-  return drafts.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return drafts
+    .filter((draft) => draft.is_deleted !== true)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 }
 
+/** Hapus draft secara sementara (soft-delete) supaya penghapusannya ikut tersinkron ke perangkat lain. */
 export async function deleteOrderDraft(draftId: string): Promise<void> {
-  await db.order_drafts.delete(draftId);
+  await db.transaction('rw', [db.order_drafts, db.sync_queue], async () => {
+    const existing = await db.order_drafts.get(draftId);
+    if (!existing || existing.is_deleted === true) return;
+    const deleted: OrderDraft = { ...existing, is_deleted: true, updated_at: new Date().toISOString() };
+    await db.order_drafts.put(deleted);
+    await enqueueSync('order_drafts', deleted);
+  });
 }
 
 export interface OpenShiftInput {
@@ -1085,6 +1098,7 @@ const ALL_SYNC_TABLES: SyncTableName[] = [
   'categories',
   'stock_items',
   'menu_items',
+  'order_drafts',
   'shifts',
   'orders',
   'expenses',
@@ -1094,7 +1108,7 @@ const ALL_SYNC_TABLES: SyncTableName[] = [
 /**
  * Menjadikan toko Mode Lokal milik akun cloud `ownerUserId` (auth.uid()), dalam satu transaksi:
  * id toko dan semua data lokal dipertahankan, owner_user_id diganti, antrean sync dikosongkan,
- * lalu SEMUA record dari ke-9 tabel diantrekan ulang (1 baris per record) supaya seluruh riwayat terkirim.
+ * lalu SEMUA record dari ke-10 tabel diantrekan ulang (1 baris per record) supaya seluruh riwayat terkirim.
  * Toko yang sudah milik akun lain ditolak; memanggil ulang untuk akun yang sama aman.
  */
 export async function linkStoreToOwner(storeId: string, ownerUserId: string): Promise<Store> {
