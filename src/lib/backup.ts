@@ -138,7 +138,7 @@ export function parseBackup(text: string): BackupFile {
  * Hanya boleh di Mode Lokal; toko yang sudah terhubung ke cloud dipulihkan dari cloud.
  */
 export async function restoreBackup(backup: BackupFile): Promise<void> {
-  const tables = [...BACKUP_TABLES.map((name) => db.table(name)), db.sync_queue, db.pull_cursors, db.telegram_outbox];
+  const tables = [...BACKUP_TABLES.map((name) => db.table(name)), db.sync_queue, db.pull_cursors, db.telegram_outbox, db.order_drafts];
   await db.transaction('rw', tables, async () => {
     const currentStores = await db.stores.toArray();
     if (currentStores.some((store) => store.owner_user_id !== 'local')) throw new BackupError('BUKAN_MODE_LOKAL');

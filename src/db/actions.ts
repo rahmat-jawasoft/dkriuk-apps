@@ -23,6 +23,8 @@ import type {
   OjolChannel,
   Order,
   OrderChannel,
+  OrderDraft,
+  OrderDraftLine,
   OrderLineItem,
   PaymentMethod,
   Shift,
@@ -129,6 +131,46 @@ export function getOpenShift(storeId: string): Promise<Shift | undefined> {
     .equals('open')
     .filter((shift) => shift.store_id === storeId)
     .first();
+}
+
+export interface SaveOrderDraftInput {
+  storeId: string;
+  label: string;
+  channel: OrderChannel;
+  lines: OrderDraftLine[];
+}
+
+/**
+ * Simpan pesanan belum selesai sebagai draft lokal (tidak masuk sync, laporan, atau stok).
+ * Draft bisa dilanjutkan kapan saja dari layar Kasir.
+ */
+export async function saveOrderDraft(input: SaveOrderDraftInput): Promise<OrderDraft> {
+  const lines = input.lines
+    .filter((line) => Number.isSafeInteger(line.qty) && line.qty > 0)
+    .map((line) => ({ ...line, note: line.note.trim() }));
+  if (lines.length === 0) throw new ActionError('KERANJANG_KOSONG');
+  const now = new Date().toISOString();
+  const draft: OrderDraft = {
+    id: crypto.randomUUID(),
+    store_id: input.storeId,
+    label: input.label.trim().slice(0, 60),
+    channel: input.channel,
+    lines,
+    created_at: now,
+    updated_at: now,
+  };
+  await db.order_drafts.add(draft);
+  return draft;
+}
+
+/** Semua draft toko, terbaru lebih dulu. */
+export async function listOrderDrafts(storeId: string): Promise<OrderDraft[]> {
+  const drafts = await db.order_drafts.where('store_id').equals(storeId).toArray();
+  return drafts.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+export async function deleteOrderDraft(draftId: string): Promise<void> {
+  await db.order_drafts.delete(draftId);
 }
 
 export interface OpenShiftInput {

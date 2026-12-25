@@ -5,6 +5,7 @@ import type {
   Expense,
   MenuItem,
   Order,
+  OrderDraft,
   Shift,
   StaffPin,
   StockItem,
@@ -28,6 +29,7 @@ export class AppDatabase extends Dexie {
   declare stock_movements: Table<StockMovement, string>;
   declare shifts: Table<Shift, string>;
   declare orders: Table<Order, string>;
+  declare order_drafts: Table<OrderDraft, string>;
   declare expenses: Table<Expense, string>;
   declare sync_queue: Table<SyncQueueItem, number>;
   declare telegram_outbox: Table<TelegramOutboxItem, string>;
@@ -71,6 +73,7 @@ export class AppDatabase extends Dexie {
       stock.is_deleted = false;
     }));
     this.version(5).stores({ telegram_outbox: 'id, store_id, created_at' });
+    this.version(6).stores({ order_drafts: 'id, store_id, updated_at' });
   }
 }
 

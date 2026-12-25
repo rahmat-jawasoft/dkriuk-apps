@@ -1,16 +1,25 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowRight, Minus, Plus, Search, ShoppingCart, Trash, Wallet } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, FileText, Minus, Plus, Save, Search, ShoppingCart, Trash, Wallet } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { CheckoutModal, type PackagingSelection } from '../components/CheckoutModal';
 import { EmptyState } from '../components/EmptyState';
 import { OrderCrosscheckModal } from '../components/OrderCrosscheckModal';
+import { OrderDraftListModal, type OrderDraftView } from '../components/OrderDraftListModal';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { VariantModal, type VariantSelection } from '../components/VariantModal';
 import { WelcomeChecklist } from '../components/WelcomeChecklist';
 import { useSession } from '../context/SessionContext';
-import { ActionError, completeOrder, getOpenShift, type ActionErrorCode } from '../db/actions';
+import {
+  ActionError,
+  completeOrder,
+  deleteOrderDraft,
+  getOpenShift,
+  listOrderDrafts,
+  saveOrderDraft,
+  type ActionErrorCode,
+} from '../db/actions';
 import { db } from '../db/dexie';
 import {
   applyStockUsage,
@@ -23,7 +32,7 @@ import {
   sumIngredientUsage,
 } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
-import type { Category, MenuItem, Order, OrderChannel, PaymentMethod, StockItem } from '../types/models';
+import type { Category, MenuItem, Order, OrderChannel, OrderDraft, PaymentMethod, StockItem } from '../types/models';
 
 // Saluran yang disembunyikan (Makan Sini, GoFood, GrabFood) tetap dikenali di data lama dan laporan.
 const CHANNELS: OrderChannel[] = ['takeaway', 'shopeefood'];
@@ -32,6 +41,7 @@ const ALL_CATEGORIES = 'all';
 const NO_CATEGORIES: Category[] = [];
 const NO_MENUS: MenuItem[] = [];
 const NO_STOCK: StockItem[] = [];
+const NO_DRAFTS: OrderDraft[] = [];
 
 const ORDER_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   SHIFT_BELUM_DIBUKA: 'Kasir belum dibuka. Buka kasir dulu.',
@@ -138,6 +148,7 @@ interface CartDrawerProps {
   onRemove: (lineId: string) => void;
   onChangeNote: (lineId: string, note: string) => void;
   onNoteDone: () => void;
+  onSaveDraft: (label: string) => Promise<boolean>;
   onClear: () => void;
   onClose: () => void;
 }
@@ -150,9 +161,21 @@ function CartDrawer({
   onRemove,
   onChangeNote,
   onNoteDone,
+  onSaveDraft,
   onClear,
   onClose,
 }: CartDrawerProps) {
+  const draftLabelId = useId();
+  const [draftLabel, setDraftLabel] = useState('');
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+
+  async function handleSaveDraft() {
+    if (isSavingDraft) return;
+    setIsSavingDraft(true);
+    const isSaved = await onSaveDraft(draftLabel);
+    if (!isSaved) setIsSavingDraft(false);
+  }
+
   return (
     <Sheet title="Keranjang" onClose={onClose}>
       <ul className="mt-2 divide-y divide-stone-200">
@@ -222,6 +245,32 @@ function CartDrawer({
           <span className="text-xl font-bold tabular-nums">{formatRupiah(total)}</span>
         </div>
 
+        <div className="mt-4 rounded-xl border border-stone-200 p-3">
+          <label htmlFor={draftLabelId} className="block text-sm font-semibold">
+            Simpan sebagai Draft
+          </label>
+          <p className="mt-0.5 text-xs text-stone-600">Pesanan belum dibayar bisa dilanjutkan nanti.</p>
+          <input
+            id={draftLabelId}
+            type="text"
+            value={draftLabel}
+            onChange={(event) => setDraftLabel(event.target.value)}
+            maxLength={60}
+            autoComplete="off"
+            placeholder="Nama pembeli / meja (boleh kosong)"
+            className="mt-2 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSaveDraft()}
+            disabled={isSavingDraft}
+            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 font-semibold text-orange-800 hover:bg-orange-100 disabled:opacity-50"
+          >
+            <Save size={18} aria-hidden="true" />
+            {isSavingDraft ? 'Menyimpan...' : 'Simpan Draft'}
+          </button>
+        </div>
+
         <div className="mt-4 grid grid-cols-2 gap-3">
           <button
             type="button"
@@ -259,6 +308,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCrosscheckOpen, setIsCrosscheckOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [isDraftListOpen, setIsDraftListOpen] = useState(false);
   // Order yang baru selesai; selama terisi, struknya ditampilkan.
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
 
@@ -275,6 +325,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     [store.id],
     NO_STOCK,
   );
+  const drafts = useLiveQuery(() => listOrderDrafts(store.id), [store.id], NO_DRAFTS);
 
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   const menuById = useMemo(() => new Map(menus.map((menu) => [menu.id, menu])), [menus]);
@@ -324,6 +375,37 @@ export function PosPage({ onGoToShift }: PosPageProps) {
 
   const totalItems = pricedLines.reduce((sum, line) => sum + line.qty, 0);
   const total = pricedLines.reduce((sum, line) => sum + line.subtotal, 0);
+
+  const draftViews = useMemo<OrderDraftView[]>(
+    () =>
+      drafts.map((draft) => {
+        let draftTotal = 0;
+        let itemCount = 0;
+        const items = draft.lines.map((line) => {
+          const menu = menuById.get(line.menu_item_id);
+          const isAvailable = menu !== undefined && menu.is_available;
+          const variant = isAvailable
+            ? menu.variants.find((option) => option.name === line.variant_name) ?? null
+            : null;
+          const unitPrice = isAvailable ? getUnitPrice(menu, draft.channel, variant) : 0;
+          draftTotal += unitPrice * line.qty;
+          itemCount += line.qty;
+          const options = [line.variant_name, line.sambal_option].filter(Boolean).join(' • ');
+          const name = menu?.name ?? line.name;
+          return `${line.qty}× ${name}${options !== '' ? ` (${options})` : ''}${isAvailable ? '' : ' — tidak tersedia'}`;
+        });
+        return {
+          id: draft.id,
+          label: draft.label,
+          channel: draft.channel,
+          updatedAt: draft.updated_at,
+          itemCount,
+          total: draftTotal,
+          items,
+        };
+      }),
+    [drafts, menuById],
+  );
   const qtyInCartByMenu = new Map<string, number>();
   for (const line of pricedLines) {
     qtyInCartByMenu.set(line.menuItemId, (qtyInCartByMenu.get(line.menuItemId) ?? 0) + line.qty);
@@ -391,6 +473,83 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     );
   }
 
+  async function handleSaveDraft(label: string): Promise<boolean> {
+    try {
+      await saveOrderDraft({
+        storeId: store.id,
+        label,
+        channel,
+        lines: pricedLines.map((line) => ({
+          menu_item_id: line.menuItemId,
+          name: line.menu.name,
+          variant_name: line.variantName,
+          sambal_option: line.sambalOption,
+          note: line.note,
+          qty: line.qty,
+        })),
+      });
+      setCart([]);
+      setIsCartOpen(false);
+      setIsCrosscheckOpen(false);
+      setIsCheckoutOpen(false);
+      showToast('Draft pesanan disimpan.');
+      return true;
+    } catch (error) {
+      console.error('Gagal menyimpan draft', error);
+      showToast('Gagal menyimpan draft. Coba lagi.', 'error');
+      return false;
+    }
+  }
+
+  async function handleResumeDraft(draftId: string) {
+    const draft = drafts.find((item) => item.id === draftId);
+    if (!draft) return;
+    const restored: CartLine[] = [];
+    let dropped = 0;
+    for (const line of draft.lines) {
+      const menu = menuById.get(line.menu_item_id);
+      const isAvailable = menu !== undefined && menu.is_available;
+      const variantValid = line.variant_name === null || menu?.variants.some((option) => option.name === line.variant_name);
+      const sambalValid = line.sambal_option === null || menu?.sambal_options.includes(line.sambal_option);
+      if (!isAvailable || line.qty <= 0 || !variantValid || !sambalValid) {
+        dropped += 1;
+        continue;
+      }
+      restored.push({
+        id: crypto.randomUUID(),
+        menuItemId: menu.id,
+        variantName: line.variant_name,
+        sambalOption: line.sambal_option,
+        note: line.note,
+        qty: line.qty,
+      });
+    }
+    if (restored.length === 0) {
+      showToast('Semua menu di draft sudah tidak tersedia.', 'error');
+      return;
+    }
+    try {
+      await deleteOrderDraft(draft.id);
+    } catch (error) {
+      console.error('Gagal menghapus draft', error);
+    }
+    setCart(mergeDuplicateLines(restored));
+    setChannel(draft.channel);
+    setIsDraftListOpen(false);
+    if (dropped > 0) showToast(`${dropped} item di draft sudah tidak tersedia dan dilewati.`, 'error');
+    else showToast('Draft dilanjutkan.');
+  }
+
+  async function handleDeleteDraft(draftId: string) {
+    try {
+      await deleteOrderDraft(draftId);
+      showToast('Draft dihapus.');
+    } catch (error) {
+      console.error('Gagal menghapus draft', error);
+      showToast('Gagal menghapus draft. Coba lagi.', 'error');
+    }
+  }
+
   async function handleConfirmPayment(
     paymentMethod: PaymentMethod,
     cashReceived: number,
@@ -449,7 +608,17 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         </div>
       )}
 
-      <p className="mt-3 text-xs font-semibold text-stone-600">Saluran Penjualan</p>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-stone-600">Saluran Penjualan</p>
+        <button
+          type="button"
+          onClick={() => setIsDraftListOpen(true)}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-sm font-semibold text-stone-800 hover:bg-stone-50"
+        >
+          <FileText size={16} className="text-orange-700" aria-hidden="true" />
+          Draft{drafts.length > 0 ? ` (${drafts.length})` : ''}
+        </button>
+      </div>
       <div role="radiogroup" aria-label="Saluran penjualan" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
         {CHANNELS.map((key) => {
           const isSelected = key === channel;
@@ -614,8 +783,18 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           onNoteDone={() =>
             setCart((current) => mergeDuplicateLines(current.map((line) => ({ ...line, note: line.note.trim() }))))
           }
+          onSaveDraft={handleSaveDraft}
           onClear={() => setCart([])}
           onClose={() => setIsCartOpen(false)}
+        />
+      )}
+
+      {isDraftListOpen && (
+        <OrderDraftListModal
+          drafts={draftViews}
+          onResume={(draftId) => void handleResumeDraft(draftId)}
+          onDelete={(draftId) => void handleDeleteDraft(draftId)}
+          onClose={() => setIsDraftListOpen(false)}
         />
       )}
 

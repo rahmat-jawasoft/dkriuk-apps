@@ -165,6 +165,27 @@ export interface Expense {
   updated_at: string;
 }
 
+/** Satu baris pesanan pada draft (belum dibayar). Harga dihitung ulang saat draft dilanjutkan. */
+export interface OrderDraftLine {
+  menu_item_id: string;
+  name: string;                   // Salinan nama menu untuk ditampilkan bila menu sudah berubah/terhapus
+  variant_name: string | null;
+  sambal_option: string | null;
+  note: string;
+  qty: number;
+}
+
+/** Pesanan belum selesai yang disimpan kasir. Khusus lokal di perangkat, tidak ikut sync/laporan. */
+export interface OrderDraft {
+  id: string;
+  store_id: string;
+  label: string;                  // Nama pembeli/meja (boleh kosong)
+  channel: OrderChannel;
+  lines: OrderDraftLine[];
+  created_at: string;
+  updated_at: string;
+}
+
 /** Antrean laporan Telegram KHUSUS LOKAL di Dexie (tidak ikut sync maupun cadangan). */
 export interface TelegramOutboxItem {
   id: string;                     // UUID; dipakai sebagai event_id untuk cegah kirim ganda di server
