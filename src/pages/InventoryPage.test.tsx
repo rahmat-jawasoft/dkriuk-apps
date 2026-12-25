@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ToastProvider } from '../components/Toast';
 import {
+  activeMenuItems,
   activeStockItems,
   ALL_STOCK_CATEGORIES,
+  DeleteMenuSheet,
   DeleteStockSheet,
   filterStockItems,
   StockQtySheet,
@@ -11,7 +13,7 @@ import {
   stockStatus,
   visibleMenuStockLinks,
 } from './InventoryPage';
-import type { StockItem } from '../types/models';
+import type { MenuItem, StockItem } from '../types/models';
 
 const NOW = '2026-12-04T03:00:00.000Z';
 
@@ -46,6 +48,57 @@ describe('hapus bahan stok di halaman Stok', () => {
         daftar,
       ),
     ).toEqual([{ stock_item_id: 'ayam', qty: 1 }]);
+  });
+
+  it('activeMenuItems menyembunyikan menu ber-is_deleted dan mempertahankan menu lama', () => {
+    const menu = (id: string, is_deleted?: boolean): MenuItem => ({
+      id,
+      store_id: 'toko-1',
+      category_id: 'kat',
+      name: id,
+      price_direct: 10000,
+      price_ojol: 12000,
+      hpp: 6000,
+      variants: [],
+      sambal_options: [],
+      stock_links: [],
+      is_available: true,
+      is_deleted,
+      updated_at: NOW,
+    });
+    const daftar = [menu('ayam', false), menu('terhapus', true), menu('lama')];
+
+    expect(activeMenuItems(daftar).map((item) => item.id)).toEqual(['ayam', 'lama']);
+  });
+
+  it('DeleteMenuSheet menampilkan konfirmasi hapus menu', () => {
+    const html = renderToStaticMarkup(
+      <DeleteMenuSheet
+        menu={{
+          id: 'ayam',
+          store_id: 'toko-1',
+          category_id: 'kat',
+          name: 'Ayam Goreng Krispi',
+          price_direct: 10000,
+          price_ojol: 12000,
+          hpp: 6000,
+          variants: [],
+          sambal_options: [],
+          stock_links: [],
+          is_available: true,
+          is_deleted: false,
+          updated_at: NOW,
+        }}
+        onConfirm={async () => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(html).toContain('Hapus Menu');
+    expect(html).toContain('Ayam Goreng Krispi');
+    expect(html).toContain('layar Kasir');
+    expect(html).toContain('Batal');
+    expect(html).toContain('>Hapus<');
   });
 
   it('StockQtySheet penyesuaian menjelaskan angka positif menambah dan negatif mengurangi', () => {

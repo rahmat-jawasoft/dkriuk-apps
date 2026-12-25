@@ -225,7 +225,7 @@ describe('pushQueue', () => {
 
     const sentMenu = [...(remote.tables.get('menu_items')?.values() ?? [])][0];
     expect(Object.keys(sentMenu).sort()).toEqual(
-      ['category_id', 'hpp', 'id', 'is_available', 'name', 'price_direct', 'price_ojol', 'sambal_options', 'stock_links', 'store_id', 'updated_at', 'variants'].sort(),
+      ['category_id', 'hpp', 'id', 'is_available', 'is_deleted', 'name', 'price_direct', 'price_ojol', 'sambal_options', 'stock_links', 'store_id', 'updated_at', 'variants'].sort(),
     );
   });
 
@@ -541,6 +541,17 @@ describe('openCloudStoreOnEmptyDevice', () => {
     const stok = await db.stock_items.toArray();
     expect(stok.length).toBeGreaterThan(0);
     expect(stok.every((item) => item.is_deleted === false)).toBe(true);
+  });
+
+  it('menu cloud lama tanpa is_deleted dianggap belum terhapus', async () => {
+    const { remote } = await populatedCloud();
+    for (const row of remote.tables.get('menu_items')?.values() ?? []) delete row.is_deleted;
+
+    await openCloudStoreOnEmptyDevice(remote, USER_ID);
+
+    const menus = await db.menu_items.toArray();
+    expect(menus.length).toBeGreaterThan(0);
+    expect(menus.every((item) => item.is_deleted === false)).toBe(true);
   });
 
   it('mengambil lebih dari 1.000 baris dan menormalkan tanggal server untuk laporan lokal', async () => {

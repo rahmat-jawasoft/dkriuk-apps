@@ -224,6 +224,8 @@ function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId:
     }
     if (local.is_deleted == null) local.is_deleted = false;
   }
+  // Menu cloud lama belum punya penanda hapus; anggap masih aktif.
+  if (table === 'menu_items' && local.is_deleted == null) local.is_deleted = false;
   // IndexedDB menyaring tanggal sebagai string UTC. Samakan +00:00 dari PostgreSQL dengan ISO ...Z dari kasir.
   for (const key of ['updated_at', 'created_at', 'opened_at', 'closed_at']) {
     if (local[key] == null) continue;

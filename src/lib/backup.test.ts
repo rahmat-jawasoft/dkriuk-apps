@@ -129,6 +129,19 @@ describe('importBackup', () => {
     expect(stok.every((item) => item.is_deleted === false)).toBe(true);
   });
 
+  it('cadangan lama tanpa is_deleted memulihkan menu sebagai belum terhapus', async () => {
+    await buatTokoBerisi();
+    const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;
+    for (const item of backup.tables.menu_items) delete item.is_deleted;
+
+    await clearDatabase();
+    await importBackup(asFile(backup));
+
+    const menus = await db.menu_items.toArray();
+    expect(menus.length).toBeGreaterThan(0);
+    expect(menus.every((item) => item.is_deleted === false)).toBe(true);
+  });
+
   it('mengosongkan antrean laporan Telegram lokal saat memulihkan cadangan', async () => {
     await buatTokoBerisi();
     const backup = await exportBackup();

@@ -11,6 +11,11 @@ function migrasiStokLama(row: BackupRecord): BackupRecord {
   return { ...row, is_packaging: penandaKemasan, is_deleted: row.is_deleted ?? false };
 }
 
+/** Cadangan lama tidak punya penanda hapus menu; menu lama dianggap belum dihapus. */
+function migrasiMenuLama(row: BackupRecord): BackupRecord {
+  return { ...row, is_deleted: row.is_deleted ?? false };
+}
+
 export const BACKUP_VERSION = 1;
 
 /** Ke-9 tabel bisnis yang ikut dicadangkan. sync_queue tidak ikut; antreannya dibuat ulang saat dipulihkan. */
@@ -148,7 +153,11 @@ export async function restoreBackup(backup: BackupFile): Promise<void> {
     const now = new Date().toISOString();
     const queue: SyncQueueItem[] = [];
     for (const name of BACKUP_TABLES) {
-      const rows = name === 'stock_items' ? backup.tables[name].map(migrasiStokLama) : backup.tables[name];
+      const rows = name === 'stock_items'
+        ? backup.tables[name].map(migrasiStokLama)
+        : name === 'menu_items'
+          ? backup.tables[name].map(migrasiMenuLama)
+          : backup.tables[name];
       await db.table<BackupRecord, string>(name).bulkPut(rows);
       for (const row of rows) {
         queue.push({ table_name: name, record_id: row.id, payload: { ...row }, created_at: now, retry_count: 0, last_error: null });

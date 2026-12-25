@@ -6,6 +6,7 @@ import {
   adjustStock,
   closeShift,
   completeOrder,
+  deleteMenu,
   deleteStockItem,
   getOpenShift,
   openShift,
@@ -811,6 +812,60 @@ describe('kategori & menu (saveCategory & saveMenu)', () => {
       code: 'KATEGORI_TIDAK_DITEMUKAN',
     });
     expect(await db.menu_items.count()).toBe(0);
+  });
+
+  it('deleteMenu: soft-delete, nonaktif, antre sync, idempoten, dan menolak menu tidak dikenal/toko lain', async () => {
+    const { input } = await siapkan();
+    const menu = await saveMenu(input);
+
+    const deleted = await deleteMenu({ storeId: STORE_ID, menuId: menu.id });
+    expect(deleted).toMatchObject({ id: menu.id, is_deleted: true, is_available: false });
+    expect((await db.menu_items.get(menu.id))?.is_deleted).toBe(true);
+    const queue = await queueRows('menu_items', menu.id);
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload).toMatchObject({ is_deleted: true, is_available: false });
+
+    const again = await deleteMenu({ storeId: STORE_ID, menuId: menu.id });
+    expect(again).toEqual(deleted);
+    expect(await queueRows('menu_items', menu.id)).toHaveLength(1);
+
+    await expect(deleteMenu({ storeId: 'toko-lain', menuId: menu.id })).rejects.toMatchObject({
+      code: 'MENU_TIDAK_DITEMUKAN',
+    });
+    await expect(deleteMenu({ storeId: STORE_ID, menuId: 'tidak-ada' })).rejects.toMatchObject({
+      code: 'MENU_TIDAK_DITEMUKAN',
+    });
+    await expect(saveMenu({ ...input, menuId: menu.id })).rejects.toMatchObject({
+      code: 'MENU_TIDAK_DITEMUKAN',
+    });
+  });
+
+  it('menu yang dihapus tidak bisa dibayar', async () => {
+    const { input } = await siapkan();
+    await db.stores.add({
+      id: STORE_ID,
+      owner_user_id: 'local',
+      name: 'Toko Uji',
+      address: '',
+      phone: '',
+      qris_image_data: null,
+      ojol_commission_percent: { gofood: 0, grabfood: 0, shopeefood: 0 },
+      updated_at: NOW,
+    });
+    const menu = await saveMenu(input);
+    await bukaKasir();
+    await deleteMenu({ storeId: STORE_ID, menuId: menu.id });
+
+    await expect(
+      completeOrder({
+        storeId: STORE_ID,
+        channel: 'dine_in',
+        paymentMethod: 'qris',
+        cashierName: 'Budi',
+        lines: [{ menuItemId: menu.id, variantName: 'Sayap', sambalOption: 'Pedas', note: '', qty: 1 }],
+      }),
+    ).rejects.toMatchObject({ code: 'MENU_TIDAK_TERSEDIA' });
+    expect(await db.orders.count()).toBe(0);
   });
 
   it('menu baru dengan 2 bahan stok bisa dijual dan mengurangi kedua stoknya', async () => {

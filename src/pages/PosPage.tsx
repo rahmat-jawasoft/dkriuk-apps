@@ -319,7 +319,11 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     [store.id],
     NO_CATEGORIES,
   );
-  const menus = useLiveQuery(() => db.menu_items.where('store_id').equals(store.id).toArray(), [store.id], NO_MENUS);
+  const menus = useLiveQuery(
+    () => db.menu_items.where('store_id').equals(store.id).filter((menu) => menu.is_deleted !== true).toArray(),
+    [store.id],
+    NO_MENUS,
+  );
   const stockItems = useLiveQuery(
     () => db.stock_items.where('store_id').equals(store.id).filter((stock) => stock.is_deleted !== true).toArray(),
     [store.id],

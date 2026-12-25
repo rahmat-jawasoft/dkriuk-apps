@@ -78,6 +78,10 @@ export class AppDatabase extends Dexie {
       // Draft lama belum punya penanda hapus; semua draft yang tersimpan dianggap belum dihapus.
       if (draft.is_deleted === undefined) draft.is_deleted = false;
     }));
+    this.version(8).stores({}).upgrade((tx) => tx.table('menu_items').toCollection().modify((menu: MenuItem) => {
+      // Menu lama belum punya penanda hapus; semua menu yang tersimpan dianggap belum dihapus.
+      if (menu.is_deleted === undefined) menu.is_deleted = false;
+    }));
   }
 }
 

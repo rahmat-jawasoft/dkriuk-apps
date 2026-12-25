@@ -66,6 +66,8 @@ export interface MenuItem {
   sambal_options: string[];       // Contoh: ["Original", "Sambal Bawang", "Sambal Ijo", "Pedas Gila"]
   stock_links: MenuStockLink[];   // Kosong [] jika tidak lacak stok. Paket Nasi = [{Potongan Ayam, 1}, {Box Nasi, 1}]
   is_available: boolean;
+  /** Penanda hapus sementara: baris tetap ada untuk riwayat, draft, dan sinkronisasi. Data lama tidak punya field ini. */
+  is_deleted?: boolean;
   updated_at: string;
 }
 

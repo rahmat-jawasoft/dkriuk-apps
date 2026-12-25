@@ -112,6 +112,7 @@ async function buildSeedRecords(storeId: string): Promise<SeedRecords> {
     sambal_options: [],
     stock_links: [],
     is_available: true,
+    is_deleted: false,
     updated_at: now,
     ...fields,
   });

@@ -72,3 +72,34 @@ describe('upgrade penanda hapus bahan', () => {
     expect((await db.stock_items.get('box'))?.is_deleted).toBe(false);
   });
 });
+
+describe('upgrade penanda hapus menu', () => {
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  it('menu lama tanpa is_deleted dianggap belum terhapus', async () => {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(1).stores({ menu_items: 'id, store_id, category_id, updated_at' });
+    await lama.open();
+    await lama.table('menu_items').add({
+      id: 'ayam',
+      store_id: 'toko-1',
+      category_id: 'kat',
+      name: 'Ayam Goreng',
+      price_direct: 10000,
+      price_ojol: 12000,
+      hpp: 6000,
+      variants: [],
+      sambal_options: [],
+      stock_links: [],
+      is_available: true,
+      updated_at: NOW,
+    });
+    await lama.close();
+
+    await db.open();
+
+    expect((await db.menu_items.get('ayam'))?.is_deleted).toBe(false);
+  });
+});

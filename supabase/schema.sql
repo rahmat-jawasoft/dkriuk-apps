@@ -116,9 +116,12 @@ create table if not exists public.menu_items (
   sambal_options jsonb not null default '[]'::jsonb,
   stock_links jsonb not null default '[]'::jsonb,
   is_available boolean not null default true,
+  is_deleted boolean not null default false, -- hapus sementara: baris tetap ada untuk riwayat & sinkronisasi
   updated_at timestamptz not null,
   server_updated_at timestamptz not null default now()
 );
+-- Berlaku juga untuk toko yang sudah berjalan.
+alter table public.menu_items add column if not exists is_deleted boolean not null default false;
 
 create table if not exists public.order_drafts (
   id uuid primary key,

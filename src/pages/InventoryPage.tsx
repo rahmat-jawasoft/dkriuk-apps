@@ -9,6 +9,7 @@ import { useSession } from '../context/SessionContext';
 import {
   ActionError,
   adjustStock,
+  deleteMenu,
   deleteStockItem,
   saveCategory,
   saveMenu,
@@ -29,6 +30,11 @@ import type { Category, MenuItem, MenuStockLink, StockItem } from '../types/mode
 
 /** Bahan terhapus disembunyikan dari daftar stok, pilihan resep, dan kasir. */
 export function activeStockItems(items: readonly StockItem[]): StockItem[] {
+  return items.filter((item) => item.is_deleted !== true);
+}
+
+/** Menu terhapus disembunyikan dari daftar menu & modal dan layar Kasir. */
+export function activeMenuItems(items: readonly MenuItem[]): MenuItem[] {
   return items.filter((item) => item.is_deleted !== true);
 }
 
@@ -186,10 +192,11 @@ interface MenuFormSheetProps {
   menu: MenuItem | null;
   categories: Category[];
   stockItems: StockItem[];
+  onDelete: (menu: MenuItem) => void;
   onClose: () => void;
 }
 
-function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetProps) {
+function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: MenuFormSheetProps) {
   const { store } = useSession();
   const { showToast } = useToast();
   const ids = { name: useId(), category: useId(), direct: useId(), ojol: useId(), hpp: useId(), sambal: useId() };
@@ -529,7 +536,67 @@ function MenuFormSheet({ menu, categories, stockItems, onClose }: MenuFormSheetP
 
       <FormError message={error} />
       <SheetActions isBusy={isBusy} saveLabel="Simpan Menu" onClose={onClose} />
+      {menu && (
+        <button
+          type="button"
+          onClick={() => onDelete(menu)}
+          disabled={isBusy}
+          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+        >
+          <Trash2 size={18} aria-hidden="true" />
+          Hapus Menu
+        </button>
+      )}
     </FormSheet>
+  );
+}
+
+export function DeleteMenuSheet({
+  menu,
+  onConfirm,
+  onClose,
+}: {
+  menu: MenuItem;
+  onConfirm: (menu: MenuItem) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleDelete() {
+    if (isBusy) return;
+    setIsBusy(true);
+    setError('');
+    try {
+      await onConfirm(menu);
+      onClose();
+    } catch (cause) {
+      setError(describeError(cause, 'Gagal menghapus menu. Coba lagi.'));
+      setIsBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Hapus Menu" dismissible={!isBusy} onClose={onClose}>
+      <p className="mt-3 text-sm text-stone-700">
+        Menu <strong>{menu.name}</strong> akan dihapus dari daftar menu dan layar Kasir. Transaksi, laporan, dan struk
+        yang sudah tercatat tetap tersimpan.
+      </p>
+      <FormError message={error} />
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <button type="button" onClick={onClose} disabled={isBusy} className={SECONDARY_BUTTON}>
+          Batal
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleDelete()}
+          disabled={isBusy}
+          className="min-h-11 rounded-xl bg-red-700 px-4 font-semibold text-white transition hover:bg-red-800 disabled:opacity-50"
+        >
+          {isBusy ? 'Menghapus...' : 'Hapus'}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -673,8 +740,11 @@ interface MenuTabProps {
 }
 
 function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
+  const { store } = useSession();
+  const { showToast } = useToast();
   // undefined = formulir tertutup, null = menu baru.
   const [formMenu, setFormMenu] = useState<MenuItem | null | undefined>(undefined);
+  const [deleteTarget, setDeleteTarget] = useState<MenuItem | null>(null);
   const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
 
   const knownCategoryIds = new Set(categories.map((category) => category.id));
@@ -760,7 +830,26 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
       )}
 
       {formMenu !== undefined && (
-        <MenuFormSheet menu={formMenu} categories={categories} stockItems={stockItems} onClose={() => setFormMenu(undefined)} />
+        <MenuFormSheet
+          menu={formMenu}
+          categories={categories}
+          stockItems={stockItems}
+          onDelete={(menu) => {
+            setFormMenu(undefined);
+            setDeleteTarget(menu);
+          }}
+          onClose={() => setFormMenu(undefined)}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteMenuSheet
+          menu={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={async (menu) => {
+            const deleted = await deleteMenu({ storeId: store.id, menuId: menu.id });
+            showToast(`Menu "${deleted.name}" dihapus`);
+          }}
+        />
       )}
       {isCategorySheetOpen && <CategorySheet categories={categories} onClose={() => setIsCategorySheetOpen(false)} />}
     </div>
@@ -1410,7 +1499,11 @@ export function InventoryPage() {
     [store.id],
     NO_CATEGORIES,
   );
-  const menus = useLiveQuery(() => db.menu_items.where('store_id').equals(store.id).toArray(), [store.id], NO_MENUS);
+  const menus = useLiveQuery(
+    async () => activeMenuItems(await db.menu_items.where('store_id').equals(store.id).toArray()),
+    [store.id],
+    NO_MENUS,
+  );
   const stockItems = useLiveQuery(
     async () => activeStockItems(await db.stock_items.where('store_id').equals(store.id).toArray()),
     [store.id],

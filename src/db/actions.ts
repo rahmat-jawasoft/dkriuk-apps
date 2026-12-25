@@ -404,7 +404,7 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
     const itemsByKey = new Map<string, OrderLineItem>();
     for (const line of input.lines) {
       const menu = await db.menu_items.get(line.menuItemId);
-      if (!menu || menu.store_id !== input.storeId || !menu.is_available) {
+      if (!menu || menu.store_id !== input.storeId || !menu.is_available || menu.is_deleted === true) {
         throw new ActionError('MENU_TIDAK_TERSEDIA');
       }
       const variant = resolveVariant(menu, line.variantName);
@@ -822,7 +822,9 @@ export async function saveMenu(input: SaveMenuInput): Promise<MenuItem> {
     let id = input.menuId;
     if (id) {
       const existing = await db.menu_items.get(id);
-      if (!existing || existing.store_id !== input.storeId) throw new ActionError('MENU_TIDAK_DITEMUKAN');
+      if (!existing || existing.store_id !== input.storeId || existing.is_deleted === true) {
+        throw new ActionError('MENU_TIDAK_DITEMUKAN');
+      }
     } else {
       id = crypto.randomUUID();
     }
@@ -839,11 +841,39 @@ export async function saveMenu(input: SaveMenuInput): Promise<MenuItem> {
       sambal_options: sambalOptions,
       stock_links: stockLinks,
       is_available: input.isAvailable,
+      is_deleted: false,
       updated_at: new Date().toISOString(),
     };
     await db.menu_items.put(menu);
     await enqueueSync('menu_items', menu);
     return menu;
+  });
+}
+
+export interface DeleteMenuInput {
+  storeId: string;
+  menuId: string;
+}
+
+/**
+ * Hapus menu secara sementara (soft-delete): menandai is_deleted dan is_available false.
+ * Baris tetap disimpan karena riwayat transaksi, draft, dan Supabase tidak memberi grant DELETE.
+ */
+export async function deleteMenu(input: DeleteMenuInput): Promise<MenuItem> {
+  return db.transaction('rw', [db.menu_items, db.sync_queue], async () => {
+    const existing = await db.menu_items.get(input.menuId);
+    if (!existing || existing.store_id !== input.storeId) throw new ActionError('MENU_TIDAK_DITEMUKAN');
+    if (existing.is_deleted === true) return existing;
+
+    const deleted: MenuItem = {
+      ...existing,
+      is_deleted: true,
+      is_available: false,
+      updated_at: new Date().toISOString(),
+    };
+    await db.menu_items.put(deleted);
+    await enqueueSync('menu_items', deleted);
+    return deleted;
   });
 }
 
