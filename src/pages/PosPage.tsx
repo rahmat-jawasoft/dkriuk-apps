@@ -3,6 +3,7 @@ import { ArrowRight, Minus, Plus, Search, ShoppingCart, Trash, Wallet } from 'lu
 import { useEffect, useMemo, useState } from 'react';
 import { CheckoutModal, type PackagingSelection } from '../components/CheckoutModal';
 import { EmptyState } from '../components/EmptyState';
+import { OrderCrosscheckModal } from '../components/OrderCrosscheckModal';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
@@ -256,6 +257,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [variantMenu, setVariantMenu] = useState<MenuItem | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isCrosscheckOpen, setIsCrosscheckOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   // Order yang baru selesai; selama terisi, struknya ditampilkan.
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
@@ -339,6 +341,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   useEffect(() => {
     if (pricedLines.length === 0) {
       setIsCartOpen(false);
+      setIsCrosscheckOpen(false);
       setIsCheckoutOpen(false);
     }
   }, [pricedLines.length]);
@@ -572,7 +575,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           </button>
           <button
             type="button"
-            onClick={() => setIsCheckoutOpen(true)}
+            onClick={() => setIsCrosscheckOpen(true)}
             disabled={!canPay}
             className="inline-flex min-h-12 shrink-0 items-center gap-1 rounded-xl bg-orange-700 px-5 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
           >
@@ -613,6 +616,33 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           }
           onClear={() => setCart([])}
           onClose={() => setIsCartOpen(false)}
+        />
+      )}
+
+      {isCrosscheckOpen && canPay && (
+        <OrderCrosscheckModal
+          lines={pricedLines.map((line) => ({
+            id: line.id,
+            menuName: line.menu.name,
+            variantName: line.variantName,
+            sambalOption: line.sambalOption,
+            note: line.note,
+            qty: line.qty,
+            unitPrice: line.unitPrice,
+            subtotal: line.subtotal,
+          }))}
+          total={total}
+          itemCount={totalItems}
+          channel={channel}
+          onProceed={() => {
+            setIsCrosscheckOpen(false);
+            setIsCheckoutOpen(true);
+          }}
+          onEdit={() => {
+            setIsCrosscheckOpen(false);
+            setIsCartOpen(true);
+          }}
+          onClose={() => setIsCrosscheckOpen(false)}
         />
       )}
 
