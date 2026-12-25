@@ -1,7 +1,7 @@
 import { Banknote, Minus, Motorbike, Plus, QrCode, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { isOjolChannel } from '../lib/calculations';
-import { CHANNEL_LABELS, formatQty, formatRupiah, PAYMENT_METHOD_LABELS } from '../lib/format';
+import { CHANNEL_LABELS, formatRupiah, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { OrderChannel, PaymentMethod } from '../types/models';
 import { CurrencyInput } from './CurrencyInput';
 import { Sheet } from './Sheet';
@@ -30,15 +30,6 @@ export function packagingSelection(
   });
 }
 
-export interface ExtraSauceStockInfo {
-  name: string;
-  unit: string;
-  /** Porsi saus lebih yang masih bisa dipesan dari sisa stok. */
-  availableQty: number;
-  /** Jumlah stok yang berkurang tiap satu permintaan saus lebih. */
-  qtyPerRequest: number;
-}
-
 interface CheckoutModalProps {
   total: number;
   itemCount: number;
@@ -48,14 +39,11 @@ interface CheckoutModalProps {
   packagingOptions: readonly PackagingOption[];
   /** Rencana otomatis dari isi keranjang. */
   defaultPackaging: readonly PackagingSelection[];
-  /** Bahan stok untuk saus lebih dari Pengaturan. null = belum diatur (saus lebih gratis tanpa potong stok). */
-  extraSauceStock?: ExtraSauceStockInfo | null;
   /** Mengembalikan true jika transaksi tersimpan. cashReceived hanya berarti untuk metode Tunai. */
   onConfirm: (
     paymentMethod: PaymentMethod,
     cashReceived: number,
     packaging: PackagingSelection[],
-    extraSauce: boolean,
   ) => Promise<boolean>;
   onClose: () => void;
 }
@@ -76,7 +64,6 @@ export function CheckoutModal({
   qrisImageData,
   packagingOptions,
   defaultPackaging,
-  extraSauceStock = null,
   onConfirm,
   onClose,
 }: CheckoutModalProps) {
@@ -84,7 +71,6 @@ export function CheckoutModal({
   const [method, setMethod] = useState<PaymentMethod>(isOjolChannel(channel) ? 'ojol' : 'cash');
   const [cashReceived, setCashReceived] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
-  const [extraSauce, setExtraSauce] = useState(false);
   const [isPackagingOpen, setIsPackagingOpen] = useState(false);
   const [packagingQty, setPackagingQty] = useState<Record<string, number>>(() =>
     Object.fromEntries(packagingOptions.map((option) => [
@@ -98,12 +84,6 @@ export function CheckoutModal({
 
   const cashShortfall = total - cashReceived;
   const canConfirm = method !== 'cash' || cashShortfall <= 0;
-  const isExtraSauceOut = extraSauceStock !== null && extraSauceStock.availableQty <= 0;
-  const extraSauceNote = isExtraSauceOut
-    ? `Stok ${extraSauceStock.name} habis. Saus lebih tidak bisa dipilih.`
-    : extraSauceStock !== null
-      ? `Mengurangi stok ${extraSauceStock.name} ${formatQty(extraSauceStock.qtyPerRequest)} ${extraSauceStock.unit} tiap permintaan.`
-      : 'Pembeli minta saus/sambal ditambah. Gratis.';
   const selectedPackaging = packagingSelection(packagingOptions, packagingQty);
   const packagingSummary = packagingOptions
     .filter((option) => (packagingQty[option.stockItemId] ?? 0) > 0)
@@ -127,7 +107,6 @@ export function CheckoutModal({
       method,
       method === 'cash' ? cashReceived : 0,
       selectedPackaging,
-      extraSauce && !isExtraSauceOut,
     );
     if (!isSaved) setIsBusy(false);
   }
@@ -141,33 +120,6 @@ export function CheckoutModal({
           </p>
           <p className="text-3xl font-bold tabular-nums">{formatRupiah(total)}</p>
         </div>
-
-        <button
-          type="button"
-          aria-pressed={extraSauce && !isExtraSauceOut}
-          onClick={() => setExtraSauce((value) => !value)}
-          disabled={isBusy || isExtraSauceOut}
-          className={`mt-4 flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-            extraSauce && !isExtraSauceOut ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white hover:bg-stone-50'
-          }`}
-        >
-          <span className="min-w-0">
-            <span className="block font-semibold">Saus Lebih</span>
-            <span className="block text-xs text-stone-600">{extraSauceNote}</span>
-          </span>
-          <span
-            aria-hidden="true"
-            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${
-              extraSauce && !isExtraSauceOut ? 'bg-orange-700' : 'bg-stone-300'
-            }`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition ${
-                extraSauce && !isExtraSauceOut ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </span>
-        </button>
 
         {packagingOptions.length > 0 && (
           <section className="mt-4 rounded-xl border border-stone-200 p-3">

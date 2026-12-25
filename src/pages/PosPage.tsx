@@ -24,7 +24,8 @@ import {
 import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
 import type { Category, MenuItem, Order, OrderChannel, PaymentMethod, StockItem } from '../types/models';
 
-const CHANNELS: OrderChannel[] = ['dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood'];
+// Saluran yang disembunyikan (Makan Sini, GoFood, GrabFood) tetap dikenali di data lama dan laporan.
+const CHANNELS: OrderChannel[] = ['takeaway', 'shopeefood'];
 const ALL_CATEGORIES = 'all';
 
 const NO_CATEGORIES: Category[] = [];
@@ -249,7 +250,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   const { store, activeStaff } = useSession();
   const { showToast } = useToast();
 
-  const [channel, setChannel] = useState<OrderChannel>('dine_in');
+  const [channel, setChannel] = useState<OrderChannel>('takeaway');
   const [categoryId, setCategoryId] = useState(ALL_CATEGORIES);
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -299,20 +300,6 @@ export function PosPage({ onGoToShift }: PosPageProps) {
       ),
     [stockById, pricedLines],
   );
-
-  // Stok saus untuk toggle "Saus Lebih", dihitung setelah bahan menu di keranjang dikurangi.
-  const extraSauceStock = useMemo(() => {
-    const link = store.extra_sauce_stock ?? null;
-    if (!link || link.qty <= 0) return null;
-    const stock = remainingStockById.get(link.stock_item_id);
-    if (!stock || !stock.is_active || stock.is_packaging === true) return null;
-    return {
-      name: stock.name,
-      unit: stock.unit,
-      qtyPerRequest: link.qty,
-      availableQty: Math.floor(stock.current_qty / link.qty + 1e-9),
-    };
-  }, [store.extra_sauce_stock, remainingStockById]);
 
   // Kemasan dipilih kasir saat checkout, jadi stoknya tidak membatasi isi keranjang.
   const packagingOptions = useMemo(
@@ -405,7 +392,6 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     paymentMethod: PaymentMethod,
     cashReceived: number,
     packaging: PackagingSelection[],
-    extraSauce: boolean,
   ): Promise<boolean> {
     try {
       const order = await completeOrder({
@@ -414,7 +400,6 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         paymentMethod,
         cashReceived,
         packaging,
-        extraSauce,
         cashierName: activeStaff?.name ?? '-',
         lines: pricedLines.map((line) => ({
           menuItemId: line.menuItemId,
@@ -639,7 +624,6 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           qrisImageData={store.qris_image_data}
           packagingOptions={packagingOptions}
           defaultPackaging={defaultPackaging}
-          extraSauceStock={extraSauceStock}
           onConfirm={handleConfirmPayment}
           onClose={() => setIsCheckoutOpen(false)}
         />
