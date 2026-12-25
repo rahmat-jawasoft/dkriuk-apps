@@ -17,7 +17,7 @@ import {
 } from '../db/actions';
 import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
-import { formatQty, formatRupiah, parseQty, qtyToInput } from '../lib/format';
+import { formatQty, formatRupiah, parseQty, parseSignedQty, qtyToInput } from '../lib/format';
 import {
   DEFAULT_STOCK_CATEGORIES,
   groupStockItems,
@@ -105,6 +105,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   NOMINAL_TIDAK_VALID: 'Harga atau modal tidak benar. Tambahan potongan tidak boleh membuat harga minus.',
   PILIHAN_TIDAK_VALID: 'Nama potongan atau sambal ada yang kosong atau kembar.',
   JUMLAH_TIDAK_VALID: 'Jumlah stok tidak benar. Contoh: 1 atau 2,5',
+  STOK_TIDAK_CUKUP: 'Jumlah pengurangan melebihi stok yang ada.',
   STOK_TIDAK_DITEMUKAN: 'Bahan stok tidak ditemukan.',
   INVALID_STOCK_CATEGORY: `Nama kategori bahan maksimal ${STOCK_CATEGORY_MAX_LENGTH} karakter.`,
   KATEGORI_TIDAK_DITEMUKAN: 'Pilih kategori dulu.',
@@ -936,17 +937,30 @@ interface StockQtySheetProps {
   onClose: () => void;
 }
 
-function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
+export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
   const { showToast } = useToast();
   const ids = { qty: useId(), note: useId() };
-  const [qtyText, setQtyText] = useState(mode === 'restock' ? '' : qtyToInput(stock.current_qty));
+  const [qtyText, setQtyText] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
-  const qty = parseQty(qtyText);
-  const resultQty = qty === null ? null : mode === 'restock' ? roundQty(stock.current_qty + qty) : qty;
-  const canSave = qty !== null && (mode === 'restock' ? qty > 0 : qty !== stock.current_qty);
+  const qty = mode === 'restock' ? parseQty(qtyText) : parseSignedQty(qtyText);
+  const resultQty = qty === null ? null : roundQty(stock.current_qty + qty);
+  const isInsufficient = mode === 'adjustment' && resultQty !== null && resultQty < 0;
+  const canSave =
+    qty !== null &&
+    qty !== 0 &&
+    resultQty !== null &&
+    !isInsufficient;
+
+  function setAdjustmentSign(sign: 1 | -1) {
+    setQtyText((current) => {
+      const magnitude = current.trim().replace(/^[+-]/, '');
+      if (sign === 1) return magnitude;
+      return magnitude === '' ? '-' : `-${magnitude}`;
+    });
+  }
 
   async function handleSubmit() {
     if (isBusy || qty === null || !canSave) return;
@@ -956,11 +970,11 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
       const updated =
         mode === 'restock'
           ? await adjustStock({ stockItemId: stock.id, reason: 'restock', addQty: qty, note })
-          : await adjustStock({ stockItemId: stock.id, reason: 'adjustment', newQty: qty, note });
+          : await adjustStock({ stockItemId: stock.id, reason: 'adjustment', deltaQty: qty, note });
       showToast(
         mode === 'restock'
           ? `Stok ${stock.name} +${formatQty(qty)} ${stock.unit}`
-          : `Stok ${stock.name} menjadi ${formatQty(updated.current_qty)} ${stock.unit}`,
+          : `Stok ${stock.name} ${qty > 0 ? 'ditambah' : 'dikurangi'} ${formatQty(Math.abs(qty))} ${stock.unit} (sisa ${formatQty(updated.current_qty)} ${stock.unit})`,
       );
       onClose();
     } catch (cause) {
@@ -979,7 +993,7 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
       </p>
 
       <label htmlFor={ids.qty} className={`mt-4 ${LABEL}`}>
-        {mode === 'restock' ? 'Jumlah yang Ditambahkan' : 'Jumlah Stok Sebenarnya'}
+        {mode === 'restock' ? 'Jumlah yang Ditambahkan' : 'Jumlah Penyesuaian'}
       </label>
       <div className="mt-1 flex items-center gap-2">
         <input
@@ -990,7 +1004,7 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
           onChange={(event) => setQtyText(event.target.value)}
           autoFocus
           autoComplete="off"
-          placeholder="0"
+          placeholder={mode === 'restock' ? '0' : 'Contoh: 5 atau -3'}
           className={`w-full px-4 text-lg font-bold tabular-nums ${FIELD_BASE}`}
         />
         <span className="shrink-0 text-stone-600">{stock.unit}</span>
@@ -998,20 +1012,60 @@ function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
       <p className={HINT}>
         {mode === 'restock'
           ? 'Boleh pecahan, misalnya 2,5'
-          : 'Hitung bahan yang benar-benar ada, lalu ketik jumlahnya. Boleh pecahan, misalnya 2,5'}
+          : 'Angka positif menambah stok, angka negatif mengurangi stok. Boleh pecahan, misalnya -2,5'}
       </p>
+      {mode === 'adjustment' && (
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setAdjustmentSign(1)}
+            aria-pressed={qty !== null && qty > 0}
+            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${
+              qty !== null && qty > 0
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                : 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+            }`}
+          >
+            + Tambah
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdjustmentSign(-1)}
+            aria-pressed={qty !== null && qty < 0}
+            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${
+              qty !== null && qty < 0
+                ? 'border-red-300 bg-red-50 text-red-700'
+                : 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+            }`}
+          >
+            − Kurangi
+          </button>
+        </div>
+      )}
 
       <p
         role="status"
         className={`mt-3 rounded-xl border px-3 py-2 font-bold tabular-nums ${
-          resultQty === null ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          qtyText.trim() === '' || isInsufficient || qty === 0
+            ? 'border-red-200 bg-red-50 text-red-700'
+            : qty === null || resultQty === null
+              ? 'border-amber-200 bg-amber-50 text-amber-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
         }`}
       >
         {qtyText.trim() === ''
           ? 'Ketik jumlahnya dulu'
-          : resultQty === null
-            ? 'Jumlah tidak benar. Contoh: 50 atau 2,5'
-            : `Stok menjadi: ${formatQty(resultQty)} ${stock.unit}`}
+          : isInsufficient
+            ? `Stok tidak cukup. Stok sekarang ${formatQty(stock.current_qty)} ${stock.unit}`
+            : qty === null || resultQty === null
+              ? mode === 'restock'
+                ? 'Jumlah tidak benar. Contoh: 50 atau 2,5'
+                : 'Jumlah tidak benar. Contoh: 5 atau -2,5'
+              : qty === 0
+                ? 'Jumlah tidak boleh 0'
+                : `Stok menjadi: ${formatQty(resultQty)} ${stock.unit}${
+                    mode === 'adjustment' ? ` (${qty > 0 ? '+' : ''}${formatQty(qty)})` : ''
+                  }`}
       </p>
 
       <label htmlFor={ids.note} className={`mt-4 ${LABEL}`}>

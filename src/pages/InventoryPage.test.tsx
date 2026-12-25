@@ -1,10 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { ToastProvider } from '../components/Toast';
 import {
   activeStockItems,
   ALL_STOCK_CATEGORIES,
   DeleteStockSheet,
   filterStockItems,
+  StockQtySheet,
   stockCategoryKey,
   stockStatus,
   visibleMenuStockLinks,
@@ -44,6 +46,21 @@ describe('hapus bahan stok di halaman Stok', () => {
         daftar,
       ),
     ).toEqual([{ stock_item_id: 'ayam', qty: 1 }]);
+  });
+
+  it('StockQtySheet penyesuaian menjelaskan angka positif menambah dan negatif mengurangi', () => {
+    const html = renderToStaticMarkup(
+      <ToastProvider>
+        <StockQtySheet stock={stok('ayam', 'Potongan Ayam')} mode="adjustment" onClose={() => {}} />
+      </ToastProvider>,
+    );
+
+    expect(html).toContain('Penyesuaian Stok');
+    expect(html).toContain('Jumlah Penyesuaian');
+    expect(html).toContain('positif menambah stok');
+    expect(html).toContain('negatif mengurangi stok');
+    expect(html).toContain('+ Tambah');
+    expect(html).toContain('− Kurangi');
   });
 
   it('DeleteStockSheet menampilkan konfirmasi dan peringatan riwayat tetap tersimpan', () => {

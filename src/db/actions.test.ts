@@ -604,10 +604,10 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     expect(await db.stock_movements.count()).toBe(1);
   });
 
-  it('penyesuaian mengganti jumlah menjadi hasil hitung fisik dan mencatat selisihnya', async () => {
-    const turun = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: 17, note: 'Hitung ulang' });
+  it('penyesuaian menambah atau mengurangi stok sesuai angka yang diinput', async () => {
+    const turun = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: -3, note: 'Hitung ulang' });
     expect(turun.current_qty).toBe(17);
-    const naik = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: 18.5 });
+    const naik = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: 1.5 });
     expect(naik.current_qty).toBe(18.5);
 
     const movements = await db.stock_movements.orderBy('created_at').toArray();
@@ -617,14 +617,17 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     ]);
   });
 
-  it('penyesuaian ke jumlah yang sama tidak mencatat apa pun; jumlah negatif ditolak', async () => {
-    await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: 20 });
+  it('penyesuaian 0 tidak mencatat apa pun; pengurangan melebihi stok dan angka tidak valid ditolak', async () => {
+    await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: 0 });
     expect(await db.stock_movements.count()).toBe(0);
     expect(await db.sync_queue.count()).toBe(0);
 
-    await expect(adjustStock({ stockItemId: 'ayam', reason: 'adjustment', newQty: -1 })).rejects.toMatchObject({
-      code: 'JUMLAH_TIDAK_VALID',
-    });
+    await expect(
+      adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: -20.5 }),
+    ).rejects.toMatchObject({ code: 'STOK_TIDAK_CUKUP' });
+    await expect(
+      adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: Number.NaN }),
+    ).rejects.toMatchObject({ code: 'JUMLAH_TIDAK_VALID' });
     await expect(adjustStock({ stockItemId: 'tidak-ada', reason: 'restock', addQty: 1 })).rejects.toMatchObject({
       code: 'STOK_TIDAK_DITEMUKAN',
     });

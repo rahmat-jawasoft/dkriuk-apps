@@ -11,6 +11,7 @@ import {
   localDateKey,
   normalizeWaPhone,
   parseQty,
+  parseSignedQty,
   qtyToInput,
   startOfLocalDay,
 } from './format';
@@ -63,6 +64,17 @@ describe('jumlah stok', () => {
   it('parseQty menolak teks kosong, negatif, huruf, dua pemisah, atau lebih dari 3 desimal', () => {
     for (const text of ['', '  ', '-5', 'abc', '1.000,5', '1,2,3', '2,', ',5', '0,1234', '1e3']) {
       expect(parseQty(text)).toBeNull();
+    }
+  });
+
+  it('parseSignedQty menerima angka positif atau negatif untuk penyesuaian stok', () => {
+    expect(parseSignedQty('5')).toBe(5);
+    expect(parseSignedQty('+5')).toBe(5);
+    expect(parseSignedQty('-5')).toBe(-5);
+    expect(parseSignedQty(' -2,5 ')).toBe(-2.5);
+    expect(parseSignedQty('0')).toBe(0);
+    for (const text of ['', '-', '+', '--5', 'abc', '1,2,3']) {
+      expect(parseSignedQty(text)).toBeNull();
     }
   });
 });

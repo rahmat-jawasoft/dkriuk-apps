@@ -536,12 +536,12 @@ function isValidQty(value: number): boolean {
 
 export type AdjustStockInput =
   | { stockItemId: string; reason: 'restock'; addQty: number; note?: string }
-  | { stockItemId: string; reason: 'adjustment'; newQty: number; note?: string };
+  | { stockItemId: string; reason: 'adjustment'; deltaQty: number; note?: string };
 
 /**
- * Restock (menambah `addQty`) atau Penyesuaian Stok (mengganti jumlah menjadi `newQty`, mis. hasil hitung fisik).
- * Mengubah current_qty dan mencatat satu StockMovement dalam satu transaksi.
- * Penyesuaian yang jumlahnya sama dengan stok sekarang tidak mencatat apa pun.
+ * Restock (menambah `addQty`) atau Penyesuaian Stok (menambah/mengurangi sesuai `deltaQty`;
+ * positif menambah, negatif mengurangi). Mengubah current_qty dan mencatat satu StockMovement
+ * dalam satu transaksi. Penyesuaian 0 tidak mencatat apa pun.
  */
 export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
   return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
@@ -553,9 +553,10 @@ export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
       delta = isValidQty(input.addQty) ? roundQty(input.addQty) : 0;
       if (delta <= 0) throw new ActionError('JUMLAH_TIDAK_VALID');
     } else {
-      if (!isValidQty(input.newQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
-      delta = roundQty(roundQty(input.newQty) - stock.current_qty);
+      if (!Number.isFinite(input.deltaQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
+      delta = roundQty(input.deltaQty);
       if (delta === 0) return stock;
+      if (roundQty(stock.current_qty + delta) < 0) throw new ActionError('STOK_TIDAK_CUKUP');
     }
 
     const now = new Date().toISOString();

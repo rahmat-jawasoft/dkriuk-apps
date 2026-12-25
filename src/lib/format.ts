@@ -88,6 +88,14 @@ export function parseQty(text: string): number | null {
   return Number(cleaned);
 }
 
+/** Seperti parseQty, tetapi menerima tanda + atau - di depan untuk penyesuaian stok. */
+export function parseSignedQty(text: string): number | null {
+  const trimmed = text.trim();
+  const sign = trimmed.startsWith('-') ? -1 : 1;
+  const value = parseQty(trimmed.replace(/^[+-]/, ''));
+  return value === null ? null : sign * value;
+}
+
 const tanggalSajaFormatter = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Tanggal tanpa jam dalam waktu lokal, mis. "4 Des 2026". */
