@@ -5,6 +5,7 @@ import { Sheet } from './Sheet';
 
 export interface CrosscheckLine {
   id: string;
+  categoryName: string;
   menuName: string;
   variantName: string | null;
   sambalOption: string | null;
@@ -65,6 +66,9 @@ export function OrderCrosscheckModal({
                     {line.qty}×
                   </span>
                   <div className="min-w-0">
+                    <p className="text-xs font-semibold text-orange-800">
+                      <span className="sr-only">Kategori: </span>{line.categoryName}
+                    </p>
                     <p className="font-semibold break-words">{line.menuName}</p>
                     {options !== '' && <p className="text-sm text-stone-600">{options}</p>}
                     {line.note.trim() !== '' && (

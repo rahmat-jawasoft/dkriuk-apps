@@ -623,6 +623,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         <OrderCrosscheckModal
           lines={pricedLines.map((line) => ({
             id: line.id,
+            categoryName: categoryNames.get(line.menu.category_id) || 'Tanpa Kategori',
             menuName: line.menu.name,
             variantName: line.variantName,
             sambalOption: line.sambalOption,

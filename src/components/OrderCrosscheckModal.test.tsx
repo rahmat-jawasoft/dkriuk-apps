@@ -19,6 +19,7 @@ describe('crosscheck pesanan sebelum pembayaran', () => {
         lines={[
           {
             id: 'a',
+            categoryName: 'Ayam Satuan',
             menuName: 'Ayam Goreng',
             variantName: 'Paha',
             sambalOption: 'Sambal Bawang',
@@ -29,6 +30,7 @@ describe('crosscheck pesanan sebelum pembayaran', () => {
           },
           {
             id: 'b',
+            categoryName: 'Minuman',
             menuName: 'Es Teh Manis',
             variantName: null,
             sambalOption: null,
@@ -42,11 +44,14 @@ describe('crosscheck pesanan sebelum pembayaran', () => {
     );
 
     expect(html).toContain('Crosscheck Pesanan');
+    expect(html).toContain('Kategori: ');
+    expect(html).toContain('Ayam Satuan');
     expect(html).toContain('Ayam Goreng');
     expect(html).toContain('2×');
     expect(html).toContain('Paha • Sambal Bawang');
     expect(html).toContain('Catatan: Jangan pedas');
     expect(html).toContain('Rp 25.000 × 2');
+    expect(html).toContain('Minuman');
     expect(html).toContain('Es Teh Manis');
     expect(html).toContain('1×');
     expect(html).toContain('3 Item • Bungkus');
@@ -62,6 +67,7 @@ describe('crosscheck pesanan sebelum pembayaran', () => {
         lines={[
           {
             id: 'b',
+            categoryName: 'Minuman',
             menuName: 'Es Teh Manis',
             variantName: null,
             sambalOption: null,
