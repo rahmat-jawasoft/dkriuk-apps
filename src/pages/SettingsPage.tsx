@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast';
 import { useSession, type SyncStatus } from '../context/SessionContext';
 import { ActionError, saveStaff, updateStore, type ActionErrorCode } from '../db/actions';
 import { db } from '../db/dexie';
+import { useBackLayer } from '../lib/backNavigation';
 import {
   BACKUP_ERROR_MESSAGES,
   BackupError,
@@ -809,6 +810,10 @@ function CloudCard() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
 
+  // Swipe-back saat form/konfirmasi inline terbuka hanya menutup form tersebut.
+  useBackLayer(() => setIsFormOpen(false), { active: isLocalMode && isFormOpen });
+  useBackLayer(() => setConfirmLogout(false), { active: !isLocalMode && confirmLogout && !loggingOut });
+
   async function handleLogout() {
     if (!confirmLogout || loggingOut || syncStatus !== 'synced' || !cloudUser || pendingSyncCount !== 0) return;
     setLoggingOut(true);
@@ -963,6 +968,9 @@ function BackupCard() {
   const [pending, setPending] = useState<BackupFile | null>(null);
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+
+  // Swipe-back saat konfirmasi pulihkan data terbuka hanya menutup konfirmasinya.
+  useBackLayer(() => setPending(null), { active: pending !== null && !isBusy });
 
   const describeBackupError = (cause: unknown, fallback: string) => {
     if (cause instanceof BackupError) return BACKUP_ERROR_MESSAGES[cause.code];

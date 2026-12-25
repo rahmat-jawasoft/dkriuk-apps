@@ -5,6 +5,7 @@ import { EmptyState } from './components/EmptyState';
 import { Layout, type TabKey } from './components/Layout';
 import { PinLockModal } from './components/PinLockModal';
 import { PasswordRecoveryPage } from './components/PasswordRecovery';
+import { useBackLayer, usePreventAppExit } from './lib/backNavigation';
 import { classifyRecoveryLink, recoveryRoute } from './lib/supabase';
 import { TelegramOutboxRunner } from './components/TelegramOutboxRunner';
 import { ToastProvider, useToast } from './components/Toast';
@@ -71,25 +72,57 @@ function OwnerGate({ pageTitle }: { pageTitle: string }) {
   );
 }
 
+interface ScreenEntry {
+  id: number;
+  name: Screen;
+}
+
+/** Satu entri riwayat untuk layar/tab yang sedang terbuka, agar swipe-back kembali ke layar sebelumnya. */
+function ScreenBackEntry({ onBack }: { onBack: () => void }) {
+  useBackLayer(onBack);
+  return null;
+}
+
 function MainApp() {
   const { isOwnerUnlocked } = useSession();
-  const [screen, setScreen] = useState<Screen>('pos');
+  const [screenStack, setScreenStack] = useState<ScreenEntry[]>([{ id: 0, name: 'pos' }]);
+  const nextScreenId = useRef(1);
+  const screen = screenStack[screenStack.length - 1].name;
+
+  function navigate(next: Screen) {
+    if (next === screen) return;
+    const entry: ScreenEntry = { id: nextScreenId.current++, name: next };
+    setScreenStack((current) => {
+      if (current[current.length - 1].name === next) return current;
+      return [...current, entry];
+    });
+  }
+
+  function closeScreen(id: number) {
+    setScreenStack((current) => {
+      const index = current.findIndex((entry) => entry.id === id);
+      return index > 0 ? current.slice(0, index) : current;
+    });
+  }
 
   const ownerOnlyTitle = OWNER_ONLY_SCREENS[screen];
   const isGated = ownerOnlyTitle !== undefined && !isOwnerUnlocked;
 
   return (
     <>
+      {screenStack.slice(1).map((entry) => (
+        <ScreenBackEntry key={entry.id} onBack={() => closeScreen(entry.id)} />
+      ))}
       <TelegramOutboxRunner />
       <Layout
         activeTab={screen === 'settings' ? null : screen}
         isSettingsOpen={screen === 'settings'}
-        onTabChange={setScreen}
-        onOpenSettings={() => setScreen('settings')}
+        onTabChange={navigate}
+        onOpenSettings={() => navigate('settings')}
       >
         {/* Layar Kasir tetap terpasang (hanya disembunyikan) supaya keranjang tidak hilang saat pindah tab. */}
         <div hidden={screen !== 'pos'}>
-          <PosPage onGoToShift={() => setScreen('shift')} />
+          <PosPage onGoToShift={() => navigate('shift')} />
         </div>
         {screen === 'shift' && <ShiftPage />}
         {screen === 'expenses' && <ExpensesPage />}
@@ -98,7 +131,7 @@ function MainApp() {
         ) : (
           <>
             {screen === 'inventory' && <InventoryPage />}
-            {screen === 'reports' && <ReportsPage onGoToPos={() => setScreen('pos')} />}
+            {screen === 'reports' && <ReportsPage onGoToPos={() => navigate('pos')} />}
             {screen === 'settings' && <SettingsPage />}
           </>
         )}
@@ -134,6 +167,7 @@ function StoreGuard() {
 }
 
 export default function App() {
+  usePreventAppExit();
   useEffect(() => {
     // Tautan email kedua kadang hanya mengubah fragment di tab yang sudah terbuka.
     // Mulai sesi terisolasi yang baru; abaikan fragment kosong saat SDK membersihkan URL.

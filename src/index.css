@@ -10,6 +10,7 @@
   /* Di layar lebar, kolom aplikasi berbingkai di atas latar netral. */
   body {
     background-color: var(--color-stone-100);
+    overscroll-behavior-x: none;
   }
 
   :where(button, a, summary, [tabindex]):focus-visible {

@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useBackLayer } from '../lib/backNavigation';
 
 interface SheetProps {
   title: ReactNode;
@@ -25,6 +26,9 @@ export function Sheet({ title, description, children, onClose, dismissible = tru
   closeRef.current = onClose;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
+
+  // Swipe-back / tombol kembali menutup sheet ini lebih dulu, bukan halaman di belakangnya.
+  useBackLayer(() => closeRef.current(), { dismissible });
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
