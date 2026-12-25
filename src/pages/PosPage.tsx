@@ -586,7 +586,13 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   }
 
   return (
-    <div className="pb-[calc(9rem+env(safe-area-inset-bottom))]">
+    <div
+      className={
+        totalItems > 0
+          ? 'pb-[calc(9rem+env(safe-area-inset-bottom))]'
+          : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'
+      }
+    >
       <WelcomeChecklist />
 
       {openShift === null && (
@@ -721,38 +727,35 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         </div>
       )}
 
-      <div className="fixed right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 z-20 mx-auto max-w-lg px-3 pb-2">
-        <div className="flex items-center gap-2 rounded-2xl bg-stone-900 p-2 text-white shadow-lg">
-          <button
-            type="button"
-            onClick={() => setIsCartOpen(true)}
-            disabled={totalItems === 0}
-            aria-label={
-              totalItems > 0 ? `Keranjang: ${totalItems} item, ${formatRupiah(total)}. Ketuk untuk ubah` : 'Keranjang kosong'
-            }
-            className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left"
-          >
-            <ShoppingCart size={22} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0">
-              <span className="block truncate font-bold tabular-nums">
-                {totalItems > 0 ? `${totalItems} Item • ${formatRupiah(total)}` : 'Keranjang kosong'}
+      {totalItems > 0 && (
+        <div className="fixed right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 z-20 mx-auto max-w-lg px-3 pb-2">
+          <div className="flex items-center gap-2 rounded-2xl bg-stone-900 p-2 text-white shadow-lg">
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              aria-label={`Keranjang: ${totalItems} item, ${formatRupiah(total)}. Ketuk untuk ubah`}
+              className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left"
+            >
+              <ShoppingCart size={22} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block truncate font-bold tabular-nums">
+                  {totalItems} Item • {formatRupiah(total)}
+                </span>
+                <span className="block truncate text-xs text-stone-300">Ketuk untuk ubah pesanan</span>
               </span>
-              <span className="block truncate text-xs text-stone-300">
-                {totalItems > 0 ? 'Ketuk untuk ubah pesanan' : 'Ketuk menu untuk menambah'}
-              </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsCrosscheckOpen(true)}
-            disabled={!canPay}
-            className="inline-flex min-h-12 shrink-0 items-center gap-1 rounded-xl bg-orange-700 px-5 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
-          >
-            Bayar
-            <ArrowRight size={18} aria-hidden="true" />
-          </button>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCrosscheckOpen(true)}
+              disabled={!canPay}
+              className="inline-flex min-h-12 shrink-0 items-center gap-1 rounded-xl bg-orange-700 px-5 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+            >
+              Bayar
+              <ArrowRight size={18} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {variantMenu && (
         <VariantModal
