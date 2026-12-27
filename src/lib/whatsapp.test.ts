@@ -106,15 +106,31 @@ describe('formatReceiptText', () => {
       {
         ...order,
         items: [
-          item({ name: 'Ayam Goreng Krispi', qty: 1, unit_price: 12000, category_name: 'Dada Ori' }),
+          item({
+            name: 'Ayam Goreng Krispi',
+            qty: 1,
+            unit_price: 12000,
+            category_name: 'Ayam Hot',
+            variant_name: 'Dada',
+          }),
+          item({
+            name: 'Ayam Goreng Krispi',
+            qty: 1,
+            unit_price: 12000,
+            category_name: 'Ayam Ori',
+            variant_name: 'Dada',
+          }),
           item({ name: 'Es Teh Manis', qty: 1, unit_price: 4000 }),
         ],
       },
       { 'Es Teh Manis': 'Minuman' },
     );
 
+    expect(denganKategori).toContain('1x Dada Hot');
     expect(denganKategori).toContain('1x Dada Ori');
     expect(denganKategori).toContain('1x Minuman');
+    expect(denganKategori).not.toContain('Ayam Hot');
+    expect(denganKategori).not.toContain('Ayam Ori');
     expect(denganKategori).not.toContain('Ayam Goreng Krispi');
     expect(denganKategori).not.toContain('Es Teh Manis');
   });

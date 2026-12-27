@@ -1,6 +1,6 @@
 import type { Order, Store } from '../types/models';
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, normalizeWaPhone, PAYMENT_METHOD_LABELS } from './format';
-import { resolveReceiptCategoryName, type ReceiptCategoryNames } from './receiptCategory';
+import { resolveReceiptItemName, type ReceiptCategoryNames } from './receiptCategory';
 
 const SEPARATOR = '--------------------------------';
 
@@ -28,7 +28,7 @@ export function formatReceiptText(
   lines.push(SEPARATOR);
   for (const item of order.items) {
     // Nama menu diganti kategori (mis. "Dada Ori"); nama menu hanya dipakai bila kategori belum ada.
-    const displayName = resolveReceiptCategoryName(item, categoryNames) || item.name;
+    const displayName = resolveReceiptItemName(item, categoryNames);
     lines.push(`${item.qty}x ${displayName}`);
     if (item.note !== '') lines.push(`   Catatan: ${item.note}`);
     lines.push(`   ${item.qty} x ${formatRupiah(item.unit_price)} = ${formatRupiah(item.subtotal_revenue)}`);

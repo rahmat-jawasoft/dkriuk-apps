@@ -83,14 +83,24 @@ describe('gambar struk pembeli', () => {
     const pesanan: Order = {
       ...dasar,
       items: [
-        { ...dasar.items[0], menu_item_id: 'ayam', category_name: 'Dada Ori' },
+        { ...dasar.items[0], menu_item_id: 'ayam', category_name: 'Ayam Hot' },
+        {
+          ...dasar.items[0],
+          cart_key: 'ori',
+          menu_item_id: 'ori',
+          category_name: 'Ayam Ori',
+          variant_name: 'Paha Atas',
+        },
         { ...dasar.items[0], cart_key: 'teh', menu_item_id: 'teh', name: 'Es Teh Manis', category_name: null },
       ],
     };
     const teks = teksPerintah({ name: 'Kiosku', address: '', phone: '' }, pesanan, { teh: 'Minuman' });
 
-    expect(teks).toContain('2x Dada Ori');
+    expect(teks).toContain('2x Paha Atas Hot');
+    expect(teks).toContain('2x Paha Atas Ori');
     expect(teks).toContain('2x Minuman');
+    expect(teks).not.toContain('Ayam Hot');
+    expect(teks).not.toContain('Ayam Ori');
     expect(teks).not.toContain('Paket Nasi Ayam');
     expect(teks).not.toContain('Es Teh Manis');
   });

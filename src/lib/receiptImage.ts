@@ -1,5 +1,5 @@
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, PAYMENT_METHOD_LABELS } from './format';
-import { resolveReceiptCategoryName, type ReceiptCategoryNames } from './receiptCategory';
+import { resolveReceiptItemName, type ReceiptCategoryNames } from './receiptCategory';
 import type { Order, Store } from '../types/models';
 
 export type ReceiptDrawCommand =
@@ -32,7 +32,7 @@ export function buildReceiptCommands(
 
   for (const item of order.items) {
     // Nama menu diganti kategori (mis. "Dada Ori"); nama menu hanya dipakai bila kategori belum ada.
-    const displayName = resolveReceiptCategoryName(item, categoryNames) || item.name;
+    const displayName = resolveReceiptItemName(item, categoryNames);
     commands.push({
       type: 'pair',
       left: `${item.qty}x ${displayName}`,
