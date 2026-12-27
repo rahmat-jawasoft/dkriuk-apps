@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, ReceiptText } from 'lucide-react';
+import { Download, ReceiptText, Search } from 'lucide-react';
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '../components/EmptyState';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -19,6 +19,11 @@ import {
   summarizeTopItems,
 } from '../lib/calculations';
 import { buildReportCsv, downloadCsv, reportFileName } from '../lib/csv';
+import {
+  filterAndSortOrders,
+  type HistorySort,
+  type HistoryStatusFilter,
+} from '../lib/reportHistory';
 import {
   formatRupiah,
   formatTanggal,
@@ -167,6 +172,9 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
   const { showToast } = useToast();
   const fromFieldId = useId();
   const toFieldId = useId();
+  const historySearchId = useId();
+  const historyStatusId = useId();
+  const historySortId = useId();
 
   // "Sekarang" diambil sekali saat halaman dibuka; halaman ini dipasang ulang tiap kali tab Laporan dibuka.
   const [now] = useState(() => new Date());
@@ -175,6 +183,9 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
   const [fromText, setFromText] = useState(today);
   const [toText, setToText] = useState(today);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatus, setHistoryStatus] = useState<HistoryStatusFilter>('all');
+  const [historySort, setHistorySort] = useState<HistorySort>('newest');
   const [voidTarget, setVoidTarget] = useState<Order | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
 
@@ -215,6 +226,10 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
     NO_EXPENSES,
   );
 
+  const historyOrders = useMemo(
+    () => filterAndSortOrders(orders, { search: historySearch, status: historyStatus, sort: historySort }),
+    [orders, historySearch, historyStatus, historySort],
+  );
   const summary = useMemo(() => calculateFinanceSummary(orders, expenses), [orders, expenses]);
   const breakdown = useMemo(() => summarizeSales(orders), [orders]);
   // Satu hari menampilkan omzet per jam; rentang lebih panjang per hari lokal.
@@ -341,7 +356,10 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
       </button>
 
       <h3 className="mt-6 font-bold">
-        Riwayat Transaksi <span className="font-normal text-stone-600">({orders.length})</span>
+        Riwayat Transaksi{' '}
+        <span className="font-normal text-stone-600">
+          ({historyOrders.length === orders.length ? orders.length : `${historyOrders.length} dari ${orders.length}`})
+        </span>
       </h3>
       {breakdown.voidedCount > 0 && <p className="text-sm text-stone-600">{breakdown.voidedCount} di antaranya dibatalkan.</p>}
 
@@ -360,24 +378,96 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         </div>
       ) : (
         <>
-          <ul className="mt-2 space-y-3">
-            {orders.slice(0, visibleCount).map((order) => (
-              <OrderCard
-                key={order.id}
-                order={order}
-                onVoid={() => setVoidTarget(order)}
-                onShowReceipt={() => setReceiptOrder(order)}
+          <div className="mt-2 space-y-2">
+            <div className="relative">
+              <Search
+                size={18}
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-stone-500"
+                aria-hidden="true"
               />
-            ))}
-          </ul>
-          {orders.length > visibleCount && (
-            <button
-              type="button"
-              onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-              className={`mt-3 w-full ${SECONDARY_BUTTON}`}
-            >
-              Tampilkan {Math.min(PAGE_SIZE, orders.length - visibleCount)} Lagi
-            </button>
+              <label htmlFor={historySearchId} className="sr-only">
+                Cari transaksi
+              </label>
+              <input
+                id={historySearchId}
+                type="search"
+                value={historySearch}
+                onChange={(event) => {
+                  setHistorySearch(event.target.value);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                placeholder="Cari nomor, menu, kasir..."
+                autoComplete="off"
+                className="min-h-11 w-full rounded-xl border border-stone-300 bg-white pr-3 pl-10 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor={historyStatusId} className="sr-only">
+                  Filter status transaksi
+                </label>
+                <select
+                  id={historyStatusId}
+                  value={historyStatus}
+                  onChange={(event) => {
+                    setHistoryStatus(event.target.value as HistoryStatusFilter);
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  className="min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                >
+                  <option value="all">Semua Status</option>
+                  <option value="completed">Selesai</option>
+                  <option value="voided">Dibatalkan</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor={historySortId} className="sr-only">
+                  Urutkan transaksi
+                </label>
+                <select
+                  id={historySortId}
+                  value={historySort}
+                  onChange={(event) => {
+                    setHistorySort(event.target.value as HistorySort);
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  className="min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                >
+                  <option value="newest">Terbaru</option>
+                  <option value="oldest">Terlama</option>
+                  <option value="highest">Total Tertinggi</option>
+                  <option value="lowest">Total Terendah</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {historyOrders.length === 0 ? (
+            <p className="mt-3 rounded-xl border border-stone-200 bg-white p-4 text-center text-sm text-stone-600">
+              Tidak ada transaksi yang cocok dengan pencarian atau filter.
+            </p>
+          ) : (
+            <>
+              <ul className="mt-3 space-y-3">
+                {historyOrders.slice(0, visibleCount).map((order) => (
+                  <OrderCard
+                    key={order.id}
+                    order={order}
+                    onVoid={() => setVoidTarget(order)}
+                    onShowReceipt={() => setReceiptOrder(order)}
+                  />
+                ))}
+              </ul>
+              {historyOrders.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                  className={`mt-3 w-full ${SECONDARY_BUTTON}`}
+                >
+                  Tampilkan {Math.min(PAGE_SIZE, historyOrders.length - visibleCount)} Lagi
+                </button>
+              )}
+            </>
           )}
         </>
       )}
