@@ -1,11 +1,14 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { CircleCheck, Copy, Download, Share2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { db } from '../db/dexie';
 import {
   canShareReceiptFile,
   downloadReceiptFile,
   renderReceiptBlob,
   shareReceiptFile,
 } from '../lib/receiptImage';
+import type { ReceiptCategoryNames } from '../lib/receiptCategory';
 import { formatReceiptText } from '../lib/whatsapp';
 import type { Order, Store } from '../types/models';
 import { Sheet } from './Sheet';
@@ -24,6 +27,8 @@ const PRIMARY_BUTTON =
 const SECONDARY_BUTTON =
   'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200';
 
+const EMPTY_CATEGORY_NAMES: ReceiptCategoryNames = {};
+
 /** Bottom sheet struk digital: gambar seperti struk asli yang bisa dibagikan ke WhatsApp atau disalin teksnya. */
 export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Berikutnya' }: ReceiptModalProps) {
   const { showToast } = useToast();
@@ -31,14 +36,39 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPreparing, setIsPreparing] = useState(true);
 
-  const receiptText = useMemo(() => formatReceiptText(store, order), [store, order]);
+  // Order lama belum menyimpan nama kategori; ambil cadangan dari menu & kategori yang masih ada.
+  const needsCategoryFallback = useMemo(
+    () => order.items.some((item) => (item.category_name ?? '').trim() === ''),
+    [order.items],
+  );
+  const fallbackCategoryNames = useLiveQuery(async () => {
+    if (!needsCategoryFallback) return EMPTY_CATEGORY_NAMES;
+    const menuIds = [...new Set(order.items.map((item) => item.menu_item_id))];
+    const [menus, categories] = await Promise.all([
+      db.menu_items.bulkGet(menuIds),
+      db.categories.where('store_id').equals(store.id).toArray(),
+    ]);
+    const categoryNameById = new Map(categories.map((category) => [category.id, category.name]));
+    const names: Record<string, string> = {};
+    for (const menu of menus) {
+      if (!menu) continue;
+      const categoryName = categoryNameById.get(menu.category_id);
+      if (categoryName) names[menu.id] = categoryName;
+    }
+    return names;
+  }, [needsCategoryFallback, order.items, store.id], EMPTY_CATEGORY_NAMES);
+
+  const receiptText = useMemo(
+    () => formatReceiptText(store, order, fallbackCategoryNames),
+    [store, order, fallbackCategoryNames],
+  );
   const canShare = file !== null && canShareReceiptFile(file);
 
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
     setIsPreparing(true);
-    renderReceiptBlob(store, order)
+    renderReceiptBlob(store, order, fallbackCategoryNames)
       .then((blob) => {
         if (!active) return;
         objectUrl = URL.createObjectURL(blob);
@@ -56,7 +86,7 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [store, order]);
+  }, [store, order, fallbackCategoryNames]);
 
   async function handleCopy() {
     try {

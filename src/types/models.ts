@@ -101,6 +101,8 @@ export interface OrderLineItem {
   cart_key: string;               // "${menu_item_id}__${variant_name ?? ''}__${sambal_option ?? ''}__${note.trim()}"
   menu_item_id: string;
   name: string;
+  /** Salinan nama kategori menu saat transaksi; tidak ada pada order lama. */
+  category_name?: string | null;
   variant_name: string | null;
   sambal_option: string | null;
   note: string;

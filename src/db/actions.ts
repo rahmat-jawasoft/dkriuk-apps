@@ -392,13 +392,17 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
   }
 
   const tables = [
-    db.stores, db.shifts, db.menu_items, db.stock_items, db.stock_movements, db.orders, db.sync_queue, db.telegram_outbox,
+    db.stores, db.shifts, db.categories, db.menu_items, db.stock_items, db.stock_movements, db.orders, db.sync_queue, db.telegram_outbox,
   ];
   return db.transaction('rw', tables, async () => {
     const shift = await getOpenShift(input.storeId);
     if (!shift) throw new ActionError('SHIFT_BELUM_DIBUKA');
     const store = await db.stores.get(input.storeId);
     if (!store) throw new ActionError('TOKO_TIDAK_DITEMUKAN');
+    const categoryNames = new Map(
+      (await db.categories.where('store_id').equals(input.storeId).toArray())
+        .map((category) => [category.id, category.name]),
+    );
 
     // Baris dengan menu, varian, sambal, dan catatan yang sama digabung menjadi satu item.
     const itemsByKey = new Map<string, OrderLineItem>();
@@ -419,6 +423,7 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
         cart_key: cartKey,
         menu_item_id: menu.id,
         name: menu.name,
+        category_name: categoryNames.get(menu.category_id) ?? null,
         variant_name: variant?.name ?? null,
         sambal_option: sambalOption,
         note,

@@ -1,5 +1,6 @@
 import type { Order, Store } from '../types/models';
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, normalizeWaPhone, PAYMENT_METHOD_LABELS } from './format';
+import { resolveReceiptCategoryName, type ReceiptCategoryNames } from './receiptCategory';
 
 const SEPARATOR = '--------------------------------';
 
@@ -7,7 +8,11 @@ const SEPARATOR = '--------------------------------';
  * Teks struk untuk dikirim lewat WhatsApp (tanda *...* menjadi huruf tebal di WhatsApp).
  * Hanya berisi hal yang boleh dilihat pembeli: tanpa HPP dan tanpa potongan komisi.
  */
-export function formatReceiptText(store: Pick<Store, 'name' | 'address' | 'phone'>, order: Order): string {
+export function formatReceiptText(
+  store: Pick<Store, 'name' | 'address' | 'phone'>,
+  order: Order,
+  categoryNames?: ReceiptCategoryNames,
+): string {
   const lines: string[] = [`*${store.name}*`];
   if (store.address.trim() !== '') lines.push(store.address.trim());
   if (store.phone.trim() !== '') lines.push(`WA: ${store.phone.trim()}`);
@@ -22,9 +27,9 @@ export function formatReceiptText(store: Pick<Store, 'name' | 'address' | 'phone
 
   lines.push(SEPARATOR);
   for (const item of order.items) {
-    lines.push(`${item.qty}x ${item.name}`);
-    const options = [item.variant_name, item.sambal_option].filter(Boolean).join(', ');
-    if (options !== '') lines.push(`   ${options}`);
+    // Nama menu diganti kategori (mis. "Dada Ori"); nama menu hanya dipakai bila kategori belum ada.
+    const displayName = resolveReceiptCategoryName(item, categoryNames) || item.name;
+    lines.push(`${item.qty}x ${displayName}`);
     if (item.note !== '') lines.push(`   Catatan: ${item.note}`);
     lines.push(`   ${item.qty} x ${formatRupiah(item.unit_price)} = ${formatRupiah(item.subtotal_revenue)}`);
   }

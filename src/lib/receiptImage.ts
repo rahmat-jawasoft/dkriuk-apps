@@ -1,4 +1,5 @@
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, PAYMENT_METHOD_LABELS } from './format';
+import { resolveReceiptCategoryName, type ReceiptCategoryNames } from './receiptCategory';
 import type { Order, Store } from '../types/models';
 
 export type ReceiptDrawCommand =
@@ -11,6 +12,7 @@ export type ReceiptDrawCommand =
 export function buildReceiptCommands(
   store: Pick<Store, 'name' | 'address' | 'phone'>,
   order: Order,
+  categoryNames?: ReceiptCategoryNames,
 ): ReceiptDrawCommand[] {
   const commands: ReceiptDrawCommand[] = [
     { type: 'text', text: store.name.trim(), align: 'center', bold: true, size: 'lg' },
@@ -29,14 +31,14 @@ export function buildReceiptCommands(
   );
 
   for (const item of order.items) {
+    // Nama menu diganti kategori (mis. "Dada Ori"); nama menu hanya dipakai bila kategori belum ada.
+    const displayName = resolveReceiptCategoryName(item, categoryNames) || item.name;
     commands.push({
       type: 'pair',
-      left: `${item.qty}x ${item.name}`,
+      left: `${item.qty}x ${displayName}`,
       right: formatRupiah(item.subtotal_revenue),
       size: 'md',
     });
-    const options = [item.variant_name, item.sambal_option].filter(Boolean).join(' • ');
-    if (options !== '') commands.push({ type: 'text', text: `   ${options}`, size: 'sm' });
     if (item.note !== '') commands.push({ type: 'text', text: `   Catatan: ${item.note}`, size: 'sm' });
     commands.push({ type: 'text', text: `   ${item.qty} x ${formatRupiah(item.unit_price)}`, size: 'sm' });
   }
@@ -166,6 +168,7 @@ function layoutCommands(ctx: CanvasRenderingContext2D, commands: readonly Receip
 export function renderReceiptBlob(
   store: Pick<Store, 'name' | 'address' | 'phone'>,
   order: Order,
+  categoryNames?: ReceiptCategoryNames,
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     if (typeof document === 'undefined') {
@@ -179,7 +182,7 @@ export function renderReceiptBlob(
       reject(new Error('Canvas tidak tersedia.'));
       return;
     }
-    const { draws, height } = layoutCommands(measureCtx, buildReceiptCommands(store, order));
+    const { draws, height } = layoutCommands(measureCtx, buildReceiptCommands(store, order, categoryNames));
     const canvas = document.createElement('canvas');
     canvas.width = WIDTH * scale;
     canvas.height = Math.ceil(height) * scale;

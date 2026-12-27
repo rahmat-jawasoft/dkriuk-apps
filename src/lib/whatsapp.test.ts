@@ -92,10 +92,31 @@ describe('formatReceiptText', () => {
     expect(text).toContain('Saluran: Makan Sini');
   });
 
-  it('memuat tiap nama item beserta varian, sambal, catatan, dan harganya', () => {
-    expect(text).toContain('2x Ayam Goreng Krispi\n   Dada, Sambal Bawang\n   Catatan: sambal dipisah\n   2 x Rp 12.000 = Rp 24.000');
-    expect(text).toContain('1x Paket Nasi Ayam Geprek\n   Pedas Gila\n   1 x Rp 17.000 = Rp 17.000');
+  it('memuat tiap nama item beserta catatan dan harganya tanpa varian/sambal', () => {
+    expect(text).toContain('2x Ayam Goreng Krispi\n   Catatan: sambal dipisah\n   2 x Rp 12.000 = Rp 24.000');
+    expect(text).toContain('1x Paket Nasi Ayam Geprek\n   1 x Rp 17.000 = Rp 17.000');
     expect(text).toContain('1x Es Teh Manis\n   1 x Rp 4.000 = Rp 4.000');
+    expect(text).not.toContain('Dada, Sambal Bawang');
+    expect(text).not.toContain('Pedas Gila');
+  });
+
+  it('menampilkan nama kategori sebagai nama item, tanpa nama menu aslinya', () => {
+    const denganKategori = formatReceiptText(
+      store,
+      {
+        ...order,
+        items: [
+          item({ name: 'Ayam Goreng Krispi', qty: 1, unit_price: 12000, category_name: 'Dada Ori' }),
+          item({ name: 'Es Teh Manis', qty: 1, unit_price: 4000 }),
+        ],
+      },
+      { 'Es Teh Manis': 'Minuman' },
+    );
+
+    expect(denganKategori).toContain('1x Dada Ori');
+    expect(denganKategori).toContain('1x Minuman');
+    expect(denganKategori).not.toContain('Ayam Goreng Krispi');
+    expect(denganKategori).not.toContain('Es Teh Manis');
   });
 
   it('memuat total berformat Rupiah, metode bayar, uang tunai, dan kembalian', () => {

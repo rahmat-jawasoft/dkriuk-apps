@@ -342,6 +342,14 @@ describe('completeOrder', () => {
 
   beforeEach(async () => {
     await db.stores.add(toko);
+    await db.categories.add({
+      id: 'kategori-1',
+      store_id: STORE_ID,
+      name: 'Ayam Satuan',
+      sort_order: 1,
+      is_active: true,
+      updated_at: NOW,
+    });
     await db.stock_items.bulkAdd([stok('ayam', 'Potongan Ayam', 50), stok('box', 'Box Nasi', 50)]);
     await db.menu_items.bulkAdd([paketNasi, ayamKrispi, esTeh]);
   });
@@ -374,6 +382,7 @@ describe('completeOrder', () => {
     expect(order.items[0]).toMatchObject({
       menu_item_id: 'paket-nasi',
       name: 'Paket Nasi Ayam',
+      category_name: 'Ayam Satuan',
       qty: 2,
       unit_price: 15000,
       unit_hpp: 9000,

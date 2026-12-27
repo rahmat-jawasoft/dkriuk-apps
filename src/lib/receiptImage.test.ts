@@ -42,8 +42,12 @@ function order(fields: Partial<Order> = {}): Order {
   };
 }
 
-function teksPerintah(store: Parameters<typeof buildReceiptCommands>[0], pesanan: Order): string {
-  return buildReceiptCommands(store, pesanan).flatMap((command) => {
+function teksPerintah(
+  store: Parameters<typeof buildReceiptCommands>[0],
+  pesanan: Order,
+  categoryNames?: Parameters<typeof buildReceiptCommands>[2],
+): string {
+  return buildReceiptCommands(store, pesanan, categoryNames).flatMap((command) => {
     if (command.type === 'text') return [command.text];
     if (command.type === 'pair') return [command.left, command.right];
     return [];
@@ -59,7 +63,7 @@ describe('gambar struk pembeli', () => {
     expect(teks).toContain('WA: 08123456789');
     expect(teks).toContain('AG-261223-001');
     expect(teks).toContain('2x Paket Nasi Ayam');
-    expect(teks).toContain('Paha Atas • Sambal Bawang');
+    expect(teks).not.toContain('Paha Atas • Sambal Bawang');
     expect(teks).toContain('Catatan: Tanpa lalapan');
     expect(teks).toContain('Rp 15.000');
     expect(teks).toContain('Rp 30.000');
@@ -72,6 +76,23 @@ describe('gambar struk pembeli', () => {
     expect(teks).not.toContain('Komisi');
     expect(teks).not.toContain('Untung');
     expect(teks).not.toContain('Budi');
+  });
+
+  it('menampilkan nama kategori sebagai nama item, tanpa nama menu aslinya', () => {
+    const dasar = order();
+    const pesanan: Order = {
+      ...dasar,
+      items: [
+        { ...dasar.items[0], menu_item_id: 'ayam', category_name: 'Dada Ori' },
+        { ...dasar.items[0], cart_key: 'teh', menu_item_id: 'teh', name: 'Es Teh Manis', category_name: null },
+      ],
+    };
+    const teks = teksPerintah({ name: 'Kiosku', address: '', phone: '' }, pesanan, { teh: 'Minuman' });
+
+    expect(teks).toContain('2x Dada Ori');
+    expect(teks).toContain('2x Minuman');
+    expect(teks).not.toContain('Paket Nasi Ayam');
+    expect(teks).not.toContain('Es Teh Manis');
   });
 
   it('menandai pesanan batal dan saus lebih', () => {
