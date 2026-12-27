@@ -1,5 +1,5 @@
-import { Banknote, Minus, Motorbike, Plus, QrCode, type LucideIcon } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { Banknote, Minus, Motorbike, Plus, QrCode, Search, type LucideIcon } from 'lucide-react';
+import { useId, useMemo, useState, type FormEvent } from 'react';
 import { isOjolChannel } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { OrderChannel, PaymentMethod } from '../types/models';
@@ -28,6 +28,17 @@ export function packagingSelection(
     const used = Math.min(chosen, Math.max(0, Math.floor(option.availableQty)));
     return used > 0 ? [{ stockItemId: option.stockItemId, qty: used }] : [];
   });
+}
+
+/** Daftar perlengkapan untuk ditampilkan: disaring nama, lalu diurutkan A-Z. */
+export function filterPackagingOptions(
+  options: readonly PackagingOption[],
+  query: string,
+): PackagingOption[] {
+  const keyword = query.trim().toLocaleLowerCase('id');
+  return [...options]
+    .filter((option) => keyword === '' || option.name.toLocaleLowerCase('id').includes(keyword))
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
 }
 
 interface CheckoutModalProps {
@@ -68,10 +79,12 @@ export function CheckoutModal({
   onClose,
 }: CheckoutModalProps) {
   const cashFieldId = useId();
+  const packagingSearchId = useId();
   const [method, setMethod] = useState<PaymentMethod>(isOjolChannel(channel) ? 'ojol' : 'cash');
   const [cashReceived, setCashReceived] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
   const [isPackagingOpen, setIsPackagingOpen] = useState(false);
+  const [packagingSearch, setPackagingSearch] = useState('');
   const [packagingQty, setPackagingQty] = useState<Record<string, number>>(() =>
     Object.fromEntries(packagingOptions.map((option) => [
       option.stockItemId,
@@ -89,6 +102,10 @@ export function CheckoutModal({
     .filter((option) => (packagingQty[option.stockItemId] ?? 0) > 0)
     .map((option) => `${option.name} ×${packagingQty[option.stockItemId]}`)
     .join(', ');
+  const visiblePackagingOptions = useMemo(
+    () => filterPackagingOptions(packagingOptions, packagingSearch),
+    [packagingOptions, packagingSearch],
+  );
 
   function changePackagingQty(stockItemId: string, delta: number) {
     setPackagingQty((current) => {
@@ -125,8 +142,8 @@ export function CheckoutModal({
           <section className="mt-4 rounded-xl border border-stone-200 p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-sm font-semibold">Kemasan</p>
-                <p className="text-sm text-stone-600">{packagingSummary || 'Tanpa kemasan'}</p>
+                <p className="text-sm font-semibold">Perlengkapan</p>
+                <p className="text-sm text-stone-600">{packagingSummary || 'Tanpa perlengkapan'}</p>
               </div>
               <button
                 type="button"
@@ -138,43 +155,70 @@ export function CheckoutModal({
               </button>
             </div>
             {isPackagingOpen && (
-              <ul className="mt-3 space-y-2">
-                {packagingOptions.map((option) => {
-                  const qty = packagingQty[option.stockItemId] ?? 0;
-                  const maxQty = Math.max(0, Math.floor(option.availableQty));
-                  return (
-                    <li key={option.stockItemId} className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{option.name}</p>
-                        <p className="text-xs text-stone-500">
-                          Tersisa {option.availableQty} {option.unit}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          type="button"
-                          aria-label={`Kurangi ${option.name}`}
-                          onClick={() => changePackagingQty(option.stockItemId, -1)}
-                          disabled={isBusy || qty <= 0}
-                          className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
-                        >
-                          <Minus size={18} aria-hidden="true" />
-                        </button>
-                        <span className="w-8 text-center font-bold tabular-nums">{qty}</span>
-                        <button
-                          type="button"
-                          aria-label={`Tambah ${option.name}`}
-                          onClick={() => changePackagingQty(option.stockItemId, 1)}
-                          disabled={isBusy || qty >= maxQty}
-                          className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
-                        >
-                          <Plus size={18} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <div className="relative mt-3">
+                  <Search
+                    size={18}
+                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-stone-500"
+                    aria-hidden="true"
+                  />
+                  <label htmlFor={packagingSearchId} className="sr-only">
+                    Cari perlengkapan
+                  </label>
+                  <input
+                    id={packagingSearchId}
+                    type="search"
+                    value={packagingSearch}
+                    onChange={(event) => setPackagingSearch(event.target.value)}
+                    placeholder="Cari perlengkapan..."
+                    autoComplete="off"
+                    className="min-h-11 w-full rounded-xl border border-stone-300 bg-white pr-3 pl-10 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                  />
+                </div>
+                {visiblePackagingOptions.length === 0 ? (
+                  <p className="mt-3 rounded-xl bg-stone-50 p-3 text-center text-sm text-stone-600">
+                    Tidak ada perlengkapan yang cocok.
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-2">
+                    {visiblePackagingOptions.map((option) => {
+                      const qty = packagingQty[option.stockItemId] ?? 0;
+                      const maxQty = Math.max(0, Math.floor(option.availableQty));
+                      return (
+                        <li key={option.stockItemId} className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{option.name}</p>
+                            <p className="text-xs text-stone-500">
+                              Tersisa {option.availableQty} {option.unit}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              aria-label={`Kurangi ${option.name}`}
+                              onClick={() => changePackagingQty(option.stockItemId, -1)}
+                              disabled={isBusy || qty <= 0}
+                              className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                            >
+                              <Minus size={18} aria-hidden="true" />
+                            </button>
+                            <span className="w-8 text-center font-bold tabular-nums">{qty}</span>
+                            <button
+                              type="button"
+                              aria-label={`Tambah ${option.name}`}
+                              onClick={() => changePackagingQty(option.stockItemId, 1)}
+                              disabled={isBusy || qty >= maxQty}
+                              className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                            >
+                              <Plus size={18} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
             )}
           </section>
         )}

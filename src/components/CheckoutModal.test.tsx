@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CheckoutModal, packagingSelection } from './CheckoutModal';
+import { CheckoutModal, filterPackagingOptions, packagingSelection } from './CheckoutModal';
 
 const props = {
   total: 45000,
@@ -11,8 +11,8 @@ const props = {
   onClose: () => {},
 };
 
-describe('pilihan kemasan di sheet pembayaran', () => {
-  it('menampilkan ringkasan kemasan default dan tombol Ubah', () => {
+describe('pilihan perlengkapan di sheet pembayaran', () => {
+  it('menampilkan ringkasan perlengkapan default dan tombol Ubah', () => {
     const html = renderToStaticMarkup(
       <CheckoutModal
         {...props}
@@ -21,9 +21,10 @@ describe('pilihan kemasan di sheet pembayaran', () => {
       />,
     );
 
-    expect(html).toContain('Kemasan');
+    expect(html).toContain('Perlengkapan');
     expect(html).toContain('Box Nasi ×3');
     expect(html).toContain('Ubah');
+    expect(html).not.toContain('Kemasan');
   });
 
   it('jumlah awal kemasan dibatasi stok yang tersedia', () => {
@@ -36,6 +37,22 @@ describe('pilihan kemasan di sheet pembayaran', () => {
     );
 
     expect(html).toContain('Box Nasi ×2');
+  });
+
+  it('mencari perlengkapan tanpa membedakan kapital dan mengurutkan A-Z', () => {
+    const options = [
+      { stockItemId: 'box', name: 'Box Nasi', unit: 'pcs', availableQty: 2 },
+      { stockItemId: 'saus', name: 'Saus Sambal', unit: 'pcs', availableQty: 5 },
+      { stockItemId: 'sendok', name: 'Sendok Plastik', unit: 'pcs', availableQty: 15 },
+    ];
+
+    expect(filterPackagingOptions(options, '').map((option) => option.name)).toEqual([
+      'Box Nasi',
+      'Saus Sambal',
+      'Sendok Plastik',
+    ]);
+    expect(filterPackagingOptions(options, ' SAUS ').map((option) => option.name)).toEqual(['Saus Sambal']);
+    expect(filterPackagingOptions(options, 'tidak ada')).toEqual([]);
   });
 
   it('packagingSelection hanya mengirim kemasan yang dipilih dan tidak melebihi stok', () => {
@@ -57,9 +74,9 @@ describe('pilihan kemasan di sheet pembayaran', () => {
     expect(html).not.toContain('Saus Lebih');
   });
 
-  it('menyembunyikan bagian kemasan bila belum ada stok kemasan', () => {
+  it('menyembunyikan bagian perlengkapan bila belum ada stok perlengkapan', () => {
     const html = renderToStaticMarkup(<CheckoutModal {...props} packagingOptions={[]} defaultPackaging={[]} />);
 
-    expect(html).not.toContain('Kemasan');
+    expect(html).not.toContain('Perlengkapan');
   });
 });
