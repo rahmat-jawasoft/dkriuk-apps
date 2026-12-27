@@ -98,11 +98,11 @@ describe('gambar struk pembeli', () => {
 
     expect(teks).toContain('2x Paha Atas Hot');
     expect(teks).toContain('2x Paha Atas Ori');
-    expect(teks).toContain('2x Minuman');
+    expect(teks).toContain('2x Es Teh Manis');
     expect(teks).not.toContain('Ayam Hot');
     expect(teks).not.toContain('Ayam Ori');
     expect(teks).not.toContain('Paket Nasi Ayam');
-    expect(teks).not.toContain('Es Teh Manis');
+    expect(teks).not.toContain('2x Minuman');
   });
 
   it('menandai pesanan batal dan saus lebih', () => {

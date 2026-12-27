@@ -128,11 +128,21 @@ describe('formatReceiptText', () => {
 
     expect(denganKategori).toContain('1x Dada Hot');
     expect(denganKategori).toContain('1x Dada Ori');
-    expect(denganKategori).toContain('1x Minuman');
+    expect(denganKategori).toContain('1x Es Teh Manis');
     expect(denganKategori).not.toContain('Ayam Hot');
     expect(denganKategori).not.toContain('Ayam Ori');
     expect(denganKategori).not.toContain('Ayam Goreng Krispi');
-    expect(denganKategori).not.toContain('Es Teh Manis');
+    expect(denganKategori).not.toContain('1x Minuman');
+  });
+
+  it('kategori biasa seperti Tambahan tetap menampilkan nama item', () => {
+    const teks = formatReceiptText(store, {
+      ...order,
+      items: [item({ name: 'Nasi Putih', qty: 1, unit_price: 5000, category_name: 'Tambahan' })],
+    });
+
+    expect(teks).toContain('1x Nasi Putih');
+    expect(teks).not.toContain('1x Tambahan');
   });
 
   it('memakai nama menu sebagai potongan bila varian kosong, mis. menu Dada + kategori Ayam Ori', () => {

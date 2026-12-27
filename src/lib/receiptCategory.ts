@@ -41,5 +41,7 @@ export function resolveReceiptItemName(
     const cut = variantName || nameCut;
     if (cut !== '') return `${cut} ${flavor}`;
   }
-  return categoryName || itemName;
+  // Kategori biasa (mis. "Tambahan", "Minuman") tetap memakai nama menu agar itemnya jelas.
+  if (categoryName !== '' && /^ayam\s+/i.test(categoryName)) return categoryName;
+  return itemName || categoryName;
 }
