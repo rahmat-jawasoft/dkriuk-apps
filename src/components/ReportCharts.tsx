@@ -1,7 +1,8 @@
 import type { RevenueBucket, TopMenuItem } from '../lib/calculations';
 import { formatQty, formatRupiah } from '../lib/format';
 
-const CHART_CARD = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
+// min-w-0 wajib: tanpa ini kartu grafik di grid melebar mengikuti lebar SVG dan membuat halaman bisa digeser ke samping.
+const CHART_CARD = 'min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
 const EMPTY_TEXT = 'mt-3 rounded-xl bg-stone-50 p-4 text-center text-sm text-stone-600';
 
 /** Batang omzet per hari/jam. SVG ringan: tanpa library, tetap bisa di-scroll di layar sempit. */

@@ -1,7 +1,7 @@
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { Order } from '../types/models';
 
-const CARD = 'rounded-2xl border border-stone-200 bg-white p-3 shadow-xs';
+const CARD = 'min-w-0 rounded-2xl border border-stone-200 bg-white p-3 shadow-xs';
 const SECONDARY_BUTTON = 'min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
 
 /** Ringkasan isi pesanan dalam satu baris, mis. "2x Ayam Goreng Krispi, 1x Es Teh Manis". */

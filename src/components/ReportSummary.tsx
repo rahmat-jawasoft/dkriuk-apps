@@ -2,7 +2,7 @@ import type { FinanceSummary, SalesBreakdown } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { OrderChannel, PaymentMethod } from '../types/models';
 
-const CARD = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
+const CARD = 'min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'qris', 'ojol'];
 const CHANNELS: OrderChannel[] = ['dine_in', 'takeaway', 'gofood', 'grabfood', 'shopeefood'];
 

@@ -15,6 +15,7 @@ describe('grafik laporan', () => {
     );
 
     expect(html).toContain('Omzet per Hari');
+    expect(html).toContain('min-w-0');
     expect(html).toContain('20 Des');
     expect(html).toContain('Rp 30.000');
     expect(html).toContain('2 pesanan');
