@@ -14,18 +14,32 @@ export function resolveReceiptCategoryName(
 }
 
 /**
- * Nama item di struk: kategori "Ayam Hot"/"Ayam Ori" memakai nama potongan
+ * Nama item di struk: kategori/nama "Ayam Hot"/"Ayam Ori" memakai nama potongan
  * menggantikan kata "Ayam", mis. Dada + "Ayam Hot" menjadi "Dada Hot".
- * Kategori yang sudah spesifik (mis. "Dada Ori") atau tanpa varian dipakai apa adanya.
+ * Potongan diambil dari varian; jika kosong, dari nama menu (mis. menu "Dada").
+ * Kategori yang sudah spesifik (mis. "Dada Ori") atau tanpa potongan dipakai apa adanya.
  */
 export function resolveReceiptItemName(
   item: OrderLineItem,
   categoryNames?: ReceiptCategoryNames,
 ): string {
   const categoryName = resolveReceiptCategoryName(item, categoryNames);
-  if (categoryName === '') return item.name;
   const variantName = item.variant_name?.trim() ?? '';
-  const flavor = categoryName.match(/^ayam\s+(.+)$/i)?.[1]?.trim();
-  if (variantName !== '' && flavor) return `${variantName} ${flavor}`;
-  return categoryName;
+  const itemName = item.name.trim();
+  const lowerItemName = itemName.toLocaleLowerCase('id');
+
+  for (const base of [categoryName, itemName]) {
+    if (base === '') continue;
+    // Nama menu hanya dipakai sebagai sumber rasa bila persis "Ayam <rasa>" (mis. "Ayam Hot"),
+    // bukan nama menu umum seperti "Ayam Goreng Krispi".
+    const flavorPattern = base === categoryName ? /^ayam\s+(.+)$/i : /^ayam\s+(\S+)$/i;
+    const flavor = base.match(flavorPattern)?.[1]?.trim();
+    if (!flavor) continue;
+    const nameCut = lowerItemName !== base.toLocaleLowerCase('id') && !/^ayam\s+/i.test(itemName)
+      ? itemName
+      : '';
+    const cut = variantName || nameCut;
+    if (cut !== '') return `${cut} ${flavor}`;
+  }
+  return categoryName || itemName;
 }

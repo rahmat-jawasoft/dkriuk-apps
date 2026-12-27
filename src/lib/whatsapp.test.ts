@@ -135,6 +135,19 @@ describe('formatReceiptText', () => {
     expect(denganKategori).not.toContain('Es Teh Manis');
   });
 
+  it('memakai nama menu sebagai potongan bila varian kosong, mis. menu Dada + kategori Ayam Ori', () => {
+    const teks = formatReceiptText(store, {
+      ...order,
+      items: [
+        item({ name: 'Dada', qty: 1, unit_price: 10000, category_name: 'Ayam Ori' }),
+        item({ name: 'Ayam Hot', qty: 1, unit_price: 10000, variant_name: 'Paha' }),
+      ],
+    });
+
+    expect(teks).toContain('1x Dada Ori');
+    expect(teks).toContain('1x Paha Hot');
+  });
+
   it('memuat total berformat Rupiah, metode bayar, uang tunai, dan kembalian', () => {
     expect(text).toContain('*Total: Rp 45.000*');
     expect(text).toContain('Bayar: Tunai');
