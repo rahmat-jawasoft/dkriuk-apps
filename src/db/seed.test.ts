@@ -59,6 +59,8 @@ describe('seedStoreData', () => {
     expect(byName('Es Teh Manis').stock_links).toEqual([]);
     expect(box.is_packaging).toBe(true);
     expect(ayam.is_packaging).not.toBe(true);
+    expect(stock.every((item) => item.stock_type === 'raw')).toBe(true);
+    expect(stock.every((item) => Array.isArray(item.production_inputs) && item.production_inputs.length === 0)).toBe(true);
   });
 
   it('semua harga dan HPP berupa bilangan bulat', async () => {

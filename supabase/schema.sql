@@ -91,6 +91,8 @@ create table if not exists public.stock_items (
   unit text not null,
   current_qty numeric(12, 3) not null default 0,   -- bukan uang; stok bersatuan kg bisa pecahan
   min_alert_qty numeric(12, 3) not null default 0,
+  stock_type text not null default 'raw',          -- bahan mentah atau stok jadi siap jual
+  production_inputs jsonb not null default '[]'::jsonb, -- untuk stok jadi: bahan mentah per 1 satuan hasil
   is_active boolean not null default true,
   is_deleted boolean not null default false, -- hapus sementara: baris tetap ada untuk riwayat & sinkronisasi
   updated_at timestamptz not null,
@@ -100,6 +102,10 @@ create table if not exists public.stock_items (
 -- Berlaku juga untuk toko yang sudah berjalan; stok lama tetap valid tanpa kategori.
 alter table public.stock_items add column if not exists is_deleted boolean not null default false;
 alter table public.stock_items add column if not exists category_name varchar(40);
+alter table public.stock_items add column if not exists stock_type text not null default 'raw';
+alter table public.stock_items add column if not exists production_inputs jsonb not null default '[]'::jsonb;
+alter table public.stock_items drop constraint if exists stock_items_stock_type_check;
+alter table public.stock_items add constraint stock_items_stock_type_check check (stock_type in ('raw', 'finished'));
 -- Kemasan dipilih kasir saat checkout. Kolom sengaja nullable: baris lama diturunkan dari kategori
 -- "Kemasan" saat ditarik kasir, sehingga pilihan false yang dibuat pengguna tidak ditimpa ulang.
 alter table public.stock_items add column if not exists is_packaging boolean;
@@ -202,12 +208,15 @@ create table if not exists public.stock_movements (
   store_id uuid not null references public.stores (id),
   stock_item_id uuid not null references public.stock_items (id),
   delta_qty numeric(12, 3) not null,
-  reason text not null check (reason in ('sale', 'void_restore', 'restock', 'adjustment')),
+  reason text not null check (reason in ('sale', 'void_restore', 'restock', 'adjustment', 'production')),
   note text not null default '',
   created_at timestamptz not null,
   updated_at timestamptz not null,
   server_updated_at timestamptz not null default now()
 );
+alter table public.stock_movements drop constraint if exists stock_movements_reason_check;
+alter table public.stock_movements add constraint stock_movements_reason_check
+  check (reason in ('sale', 'void_restore', 'restock', 'adjustment', 'production'));
 
 -- ---------- Indeks untuk pull: (store_id, server_updated_at) ----------
 create index if not exists stores_owner_server_updated_idx on public.stores (owner_user_id, server_updated_at);

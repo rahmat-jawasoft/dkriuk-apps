@@ -8,7 +8,13 @@ function migrasiStokLama(row: BackupRecord): BackupRecord {
   const penandaKemasan = row.is_packaging !== undefined
     ? row.is_packaging
     : normalizeStockCategory(typeof row.category_name === 'string' ? row.category_name : null)?.toLocaleLowerCase('id') === 'kemasan';
-  return { ...row, is_packaging: penandaKemasan, is_deleted: row.is_deleted ?? false };
+  return {
+    ...row,
+    is_packaging: penandaKemasan,
+    is_deleted: row.is_deleted ?? false,
+    stock_type: row.stock_type ?? 'raw',
+    production_inputs: row.production_inputs ?? [],
+  };
 }
 
 /** Cadangan lama tidak punya penanda hapus menu; menu lama dianggap belum dihapus. */

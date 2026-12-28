@@ -5,6 +5,7 @@ export type PaymentMethod = 'cash' | 'qris' | 'ojol';
 export type OrderStatus = 'completed' | 'voided';
 export type ExpenseCategory = 'bahan_baku' | 'operasional' | 'gaji' | 'lainnya';
 export type ShiftStatus = 'open' | 'closed';
+export type StockType = 'raw' | 'finished';
 
 export interface Store {
   id: string;                     // crypto.randomUUID() saat toko dibuat (BUKAN UUID tetap)
@@ -80,6 +81,10 @@ export interface StockItem {
   unit: string;                   // "potong" | "ekor" | "kg" | "gram" | "pcs"
   current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
   min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty
+  /** Bahan mentah atau stok jadi siap jual. Tidak ada pada data lama; dianggap 'raw'. */
+  stock_type?: StockType;
+  /** Untuk stok jadi: bahan mentah yang berkurang tiap 1 satuan hasil produksi. Tidak ada pada data lama. */
+  production_inputs?: MenuStockLink[];
   is_active: boolean;
   /** Penanda hapus sementara: baris tetap ada untuk riwayat, void, dan sinkronisasi. Data lama tidak punya field ini. */
   is_deleted?: boolean;
@@ -91,7 +96,7 @@ export interface StockMovement {
   store_id: string;
   stock_item_id: string;
   delta_qty: number;              // Negatif saat terjual, positif saat restock / void_restore. Boleh pecahan
-  reason: 'sale' | 'void_restore' | 'restock' | 'adjustment';
+  reason: 'sale' | 'void_restore' | 'restock' | 'adjustment' | 'production';
   note: string;                   // Untuk 'sale' dan 'void_restore' isi dengan order_number
   created_at: string;
   updated_at: string;             // Disamakan ada di semua tabel agar sync pull seragam

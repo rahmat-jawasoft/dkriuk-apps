@@ -129,6 +129,23 @@ describe('importBackup', () => {
     expect(stok.every((item) => item.is_deleted === false)).toBe(true);
   });
 
+  it('cadangan lama tanpa tipe dan resep produksi memulihkan bahan sebagai mentah tanpa resep', async () => {
+    await buatTokoBerisi();
+    const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;
+    for (const item of backup.tables.stock_items) {
+      delete item.stock_type;
+      delete item.production_inputs;
+    }
+
+    await clearDatabase();
+    await importBackup(asFile(backup));
+
+    const stok = await db.stock_items.toArray();
+    expect(stok.length).toBeGreaterThan(0);
+    expect(stok.every((item) => item.stock_type === 'raw')).toBe(true);
+    expect(stok.every((item) => Array.isArray(item.production_inputs) && item.production_inputs.length === 0)).toBe(true);
+  });
+
   it('cadangan lama tanpa is_deleted memulihkan menu sebagai belum terhapus', async () => {
     await buatTokoBerisi();
     const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;

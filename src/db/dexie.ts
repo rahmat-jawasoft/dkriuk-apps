@@ -82,6 +82,11 @@ export class AppDatabase extends Dexie {
       // Menu lama belum punya penanda hapus; semua menu yang tersimpan dianggap belum dihapus.
       if (menu.is_deleted === undefined) menu.is_deleted = false;
     }));
+    this.version(9).stores({}).upgrade((tx) => tx.table('stock_items').toCollection().modify((stock: StockItem) => {
+      // Stok lama dianggap bahan mentah tanpa resep produksi.
+      stock.stock_type ??= 'raw';
+      stock.production_inputs ??= [];
+    }));
   }
 }
 

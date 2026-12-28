@@ -73,6 +73,35 @@ describe('upgrade penanda hapus bahan', () => {
   });
 });
 
+describe('upgrade tipe dan resep produksi stok', () => {
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  it('stok lama tanpa stock_type dan production_inputs dianggap bahan mentah tanpa resep', async () => {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(1).stores({ stock_items: 'id, store_id, updated_at' });
+    await lama.open();
+    await lama.table('stock_items').add({
+      id: 'ayam',
+      store_id: 'toko-1',
+      name: 'Potongan Ayam',
+      unit: 'potong',
+      current_qty: 20,
+      min_alert_qty: 5,
+      is_active: true,
+      updated_at: NOW,
+    });
+    await lama.close();
+
+    await db.open();
+
+    const ayam = await db.stock_items.get('ayam');
+    expect(ayam?.stock_type).toBe('raw');
+    expect(ayam?.production_inputs).toEqual([]);
+  });
+});
+
 describe('upgrade penanda hapus menu', () => {
   beforeEach(async () => {
     await db.delete();

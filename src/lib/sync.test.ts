@@ -543,6 +543,21 @@ describe('openCloudStoreOnEmptyDevice', () => {
     expect(stok.every((item) => item.is_deleted === false)).toBe(true);
   });
 
+  it('stok cloud lama tanpa tipe dan resep produksi dianggap bahan mentah tanpa resep', async () => {
+    const { remote } = await populatedCloud();
+    for (const row of remote.tables.get('stock_items')?.values() ?? []) {
+      delete row.stock_type;
+      delete row.production_inputs;
+    }
+
+    await openCloudStoreOnEmptyDevice(remote, USER_ID);
+
+    const stok = await db.stock_items.toArray();
+    expect(stok.length).toBeGreaterThan(0);
+    expect(stok.every((item) => item.stock_type === 'raw')).toBe(true);
+    expect(stok.every((item) => Array.isArray(item.production_inputs) && item.production_inputs.length === 0)).toBe(true);
+  });
+
   it('menu cloud lama tanpa is_deleted dianggap belum terhapus', async () => {
     const { remote } = await populatedCloud();
     for (const row of remote.tables.get('menu_items')?.values() ?? []) delete row.is_deleted;

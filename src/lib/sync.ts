@@ -223,6 +223,8 @@ function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId:
       if (kategori?.toLocaleLowerCase('id') === 'kemasan') local.is_packaging = true;
     }
     if (local.is_deleted == null) local.is_deleted = false;
+    if (local.stock_type == null) local.stock_type = 'raw';
+    if (local.production_inputs == null) local.production_inputs = [];
   }
   // Menu cloud lama belum punya penanda hapus; anggap masih aktif.
   if (table === 'menu_items' && local.is_deleted == null) local.is_deleted = false;
