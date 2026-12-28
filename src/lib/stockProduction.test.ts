@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StockItem } from '../types/models';
-import { buildProductionPlan } from './stockProduction';
+import { buildProductionPlan, describeProductionProblem } from './stockProduction';
 
 const NOW = '2026-12-28T03:00:00.000Z';
 
@@ -47,6 +47,7 @@ describe('buildProductionPlan', () => {
         neededQty: 6,
         remainingQty: 14,
         isEnough: true,
+        status: 'ok',
       },
       {
         stockItemId: 'bumbu',
@@ -56,6 +57,7 @@ describe('buildProductionPlan', () => {
         neededQty: 3,
         remainingQty: 0,
         isEnough: true,
+        status: 'ok',
       },
     ]);
   });
@@ -81,7 +83,9 @@ describe('buildProductionPlan', () => {
       neededQty: 3.5,
       remainingQty: -0.5,
       isEnough: false,
+      status: 'kurang',
     });
+    expect(describeProductionProblem(plan)).toBe('Stok Bumbu tidak cukup. Sisa 3 kg, butuh 3,5 kg.');
   });
 
   it('menolak jumlah nol, negatif, atau tidak valid', () => {
@@ -96,21 +100,44 @@ describe('buildProductionPlan', () => {
     }
   });
 
-  it('menganggap bahan yang tidak ditemukan atau nonaktif tidak cukup', () => {
+  it('membedakan bahan hilang, nonaktif, dan bukan bahan mentah', () => {
     const finished = stok('goreng', 'Ayam Goreng', {
       stock_type: 'finished',
       production_inputs: [
         { stock_item_id: 'hilang', qty: 1 },
         { stock_item_id: 'nonaktif', qty: 1 },
+        { stock_item_id: 'kemasan', qty: 1 },
+        { stock_item_id: 'jadi', qty: 1 },
       ],
     });
     const stockById = new Map([
       ['nonaktif', stok('nonaktif', 'Bahan Nonaktif', { current_qty: 10, is_active: false })],
+      ['kemasan', stok('kemasan', 'Box', { current_qty: 10, is_packaging: true })],
+      ['jadi', stok('jadi', 'Bahan Jadi', { current_qty: 10, stock_type: 'finished' })],
     ]);
 
     const plan = buildProductionPlan(finished, stockById, 1);
 
     expect(plan.canProduce).toBe(false);
+    expect(plan.items.map((item) => item.status)).toEqual(['hilang', 'nonaktif', 'bukan_bahan_mentah', 'bukan_bahan_mentah']);
     expect(plan.items.every((item) => !item.isEnough)).toBe(true);
+  });
+
+  it('memberi pesan spesifik untuk bahan hilang, nonaktif, dan bukan bahan mentah', () => {
+    function problemFor(extra: Partial<StockItem> | null): string | null {
+      const finished = stok('goreng', 'Ayam Goreng', {
+        stock_type: 'finished',
+        production_inputs: [{ stock_item_id: 'raw', qty: 1 }],
+      });
+      const stockById = new Map<string, StockItem>();
+      if (extra !== null) stockById.set('raw', stok('raw', 'Ayam Mentah', { current_qty: 10, ...extra }));
+      return describeProductionProblem(buildProductionPlan(finished, stockById, 1));
+    }
+
+    expect(problemFor(null)).toBe('Ada bahan mentah di resep yang sudah tidak ditemukan.');
+    expect(problemFor({ is_active: false })).toBe('Bahan Ayam Mentah sedang tidak dipakai.');
+    expect(problemFor({ is_packaging: true })).toBe('Ayam Mentah bukan bahan mentah yang bisa dipakai produksi.');
+    expect(problemFor({ stock_type: 'finished' })).toBe('Ayam Mentah bukan bahan mentah yang bisa dipakai produksi.');
+    expect(problemFor({ current_qty: 10 })).toBeNull();
   });
 });

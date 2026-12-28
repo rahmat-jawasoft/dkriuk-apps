@@ -21,7 +21,7 @@ import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
 import { formatQty, formatRupiah, formatTanggal, parseQty, parseSignedQty, qtyToInput } from '../lib/format';
 import { buildStockHistory, stockMovementLabel, stockMovementNoteText } from '../lib/stockHistory';
-import { buildProductionPlan } from '../lib/stockProduction';
+import { buildProductionPlan, describeProductionProblem } from '../lib/stockProduction';
 import {
   DEFAULT_STOCK_CATEGORIES,
   groupStockItems,
@@ -1361,7 +1361,7 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
   const plan = qty === null ? null : buildProductionPlan(stock, stockById, qty);
   const resultQty = qty === null ? null : roundQty(stock.current_qty + qty);
   const canSave = qty !== null && qty > 0 && plan?.canProduce === true && !isBusy;
-  const insufficientItem = plan?.items.find((item) => !item.isEnough);
+  const problem = plan !== null && qty !== null && qty > 0 ? describeProductionProblem(plan) : null;
   const recipeText = (stock.production_inputs ?? [])
     .map((link) => {
       const raw = stockById.get(link.stock_item_id);
@@ -1431,8 +1431,8 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
             ? 'Jumlah tidak benar. Contoh: 10 atau 2,5'
             : qty <= 0
               ? 'Jumlah harus lebih dari 0'
-              : insufficientItem !== undefined
-                ? `Stok ${insufficientItem.name} tidak cukup. Sisa ${formatQty(insufficientItem.availableQty)} ${insufficientItem.unit}, butuh ${formatQty(insufficientItem.neededQty)} ${insufficientItem.unit}.`
+              : problem !== null
+                ? problem
                 : `Stok ${stock.name} menjadi: ${formatQty(resultQty ?? stock.current_qty)} ${stock.unit}`}
       </p>
 
@@ -1450,9 +1450,14 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
               <li key={item.stockItemId} className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 break-words">− {item.name}</span>
                 <span
-                  className={`shrink-0 font-bold tabular-nums ${item.isEnough ? 'text-stone-800' : 'text-red-700'}`}
+                  className={`shrink-0 text-right font-bold tabular-nums ${item.isEnough ? 'text-stone-800' : 'text-red-700'}`}
                 >
                   −{formatQty(item.neededQty)} {item.unit}
+                  {item.isEnough && (
+                    <span className="block text-xs font-normal text-stone-500">
+                      Sisa {formatQty(item.remainingQty)} {item.unit}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}

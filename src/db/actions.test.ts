@@ -879,6 +879,61 @@ describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
     expect(queue).toHaveLength(1);
     expect(queue[0].payload.production_inputs).toEqual([]);
   });
+
+  it('mengubah bahan mentah menjadi stok jadi melepasnya dari resep produksi bahan lain', async () => {
+    await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: 'ayam-mentah',
+      name: 'Ayam Mentah',
+      unit: 'potong',
+      minAlertQty: 2,
+      stockType: 'finished',
+    });
+
+    expect((await db.stock_items.get('ayam-mentah'))?.stock_type).toBe('finished');
+    expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toEqual([]);
+    expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
+  });
+
+  it('mengubah bahan mentah menjadi kemasan melepasnya dari resep produksi bahan lain', async () => {
+    await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: 'ayam-mentah',
+      name: 'Ayam Mentah',
+      unit: 'potong',
+      minAlertQty: 2,
+      isPackaging: true,
+    });
+
+    expect((await db.stock_items.get('ayam-mentah'))?.is_packaging).toBe(true);
+    expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toEqual([]);
+    expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
+  });
+
+  it('bahan mentah nonaktif tetap tersimpan di resep tetapi tidak bisa diproduksi', async () => {
+    await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: 'ayam-mentah',
+      name: 'Ayam Mentah',
+      unit: 'potong',
+      minAlertQty: 2,
+      isActive: false,
+    });
+    expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toHaveLength(1);
+
+    const edited = await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: 'ayam-goreng',
+      name: 'Ayam Goreng Renyah',
+      unit: 'potong',
+      minAlertQty: 2,
+      stockType: 'finished',
+    });
+    expect(edited.production_inputs).toHaveLength(1);
+    await expect(produceStockItem({ stockItemId: 'ayam-goreng', qty: 1 })).rejects.toMatchObject({
+      code: 'RESEP_PRODUKSI_TIDAK_VALID',
+    });
+  });
 });
 
 describe('kategori & menu (saveCategory & saveMenu)', () => {

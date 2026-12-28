@@ -640,12 +640,25 @@ async function assertValidProductionInputs(
       !stock ||
       stock.store_id !== storeId ||
       stock.is_deleted === true ||
-      stock.is_active === false ||
       stock.is_packaging === true ||
       stock.stock_type === 'finished'
     ) {
       throw new ActionError('RESEP_PRODUKSI_TIDAK_VALID');
     }
+  }
+}
+
+async function removeProductionReferences(storeId: string, stockItemId: string, now: string): Promise<void> {
+  const allStock = await db.stock_items.where('store_id').equals(storeId).toArray();
+  for (const item of allStock) {
+    if (item.id === stockItemId || !item.production_inputs?.some((link) => link.stock_item_id === stockItemId)) continue;
+    const updatedItem: StockItem = {
+      ...item,
+      production_inputs: item.production_inputs.filter((link) => link.stock_item_id !== stockItemId),
+      updated_at: now,
+    };
+    await db.stock_items.put(updatedItem);
+    await enqueueSync('stock_items', updatedItem);
   }
 }
 
@@ -691,6 +704,10 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       };
       await db.stock_items.put(updated);
       await enqueueSync('stock_items', updated);
+      // Bahan yang berubah menjadi stok jadi/kemasan tidak lagi sah sebagai bahan mentah produksi.
+      if (stockType === 'finished' || isPackaging) {
+        await removeProductionReferences(input.storeId, updated.id, now);
+      }
       return updated;
     }
 
@@ -883,17 +900,7 @@ export async function deleteStockItem(input: DeleteStockItemInput): Promise<Stoc
     }
 
     // Resep produksi bahan jadi lain tidak boleh menyisakan bahan mentah yang sudah dihapus.
-    const allStock = await db.stock_items.where('store_id').equals(input.storeId).toArray();
-    for (const item of allStock) {
-      if (item.id === deleted.id || !item.production_inputs?.some((link) => link.stock_item_id === deleted.id)) continue;
-      const updatedItem: StockItem = {
-        ...item,
-        production_inputs: item.production_inputs.filter((link) => link.stock_item_id !== deleted.id),
-        updated_at: now,
-      };
-      await db.stock_items.put(updatedItem);
-      await enqueueSync('stock_items', updatedItem);
-    }
+    await removeProductionReferences(input.storeId, deleted.id, now);
     return deleted;
   });
 }
