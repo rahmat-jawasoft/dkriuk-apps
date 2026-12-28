@@ -8,6 +8,7 @@ import {
   DeleteMenuSheet,
   DeleteStockSheet,
   filterStockItems,
+  ProductionSheet,
   StockHistoryList,
   StockQtySheet,
   stockCategoryKey,
@@ -231,5 +232,76 @@ describe('filter bahan stok di halaman Stok', () => {
   it('menggabungkan pencarian, kategori, dan status', () => {
     expect(filterStockItems(daftar, { category: 'bumbu', status: 'out' }).map((item) => item.id)).toEqual(['minyak']);
     expect(filterStockItems(daftar, { search: 'box', category: 'bumbu' })).toEqual([]);
+  });
+
+  it('menyaring jenis bahan mentah dan jadi tanpa mencampur kemasan', () => {
+    const jenis = [
+      stok('ayam', 'Ayam Mentah', false, { stock_type: 'raw' }),
+      stok('lama', 'Bahan Lama', false),
+      stok('goreng', 'Ayam Goreng', false, { stock_type: 'finished' }),
+      stok('box', 'Box Nasi', false, { stock_type: 'raw', is_packaging: true }),
+    ];
+
+    expect(filterStockItems(jenis, { type: 'raw' }).map((item) => item.id)).toEqual(['ayam', 'lama']);
+    expect(filterStockItems(jenis, { type: 'finished' }).map((item) => item.id)).toEqual(['goreng']);
+    expect(filterStockItems(jenis, { type: 'all' })).toHaveLength(4);
+  });
+});
+
+describe('produksi stok jadi di halaman Stok', () => {
+  it('ProductionSheet menampilkan judul, jumlah, dan bahan mentah yang akan berkurang', () => {
+    const goreng = stok('goreng', 'Ayam Goreng', false, {
+      stock_type: 'finished',
+      current_qty: 5,
+      production_inputs: [{ stock_item_id: 'ayam', qty: 1 }],
+    });
+    const html = renderToStaticMarkup(
+      <ToastProvider>
+        <ProductionSheet
+          stock={goreng}
+          stockItems={[stok('ayam', 'Ayam Mentah', false, { current_qty: 20 }), goreng]}
+          onClose={() => {}}
+        />
+      </ToastProvider>,
+    );
+
+    expect(html).toContain('Selesai Produksi: Ayam Goreng');
+    expect(html).toContain('Jumlah yang Diproduksi');
+    expect(html).toContain('Ayam Mentah');
+    expect(html).toContain('Stok Ayam Goreng sekarang');
+  });
+
+  it('StockHistoryList membedakan hasil produksi dan bahan yang dipakai produksi', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList
+        stock={stok('goreng', 'Ayam Goreng', false, { current_qty: 15 })}
+        movements={[
+          {
+            id: 'm1',
+            store_id: 'toko-1',
+            stock_item_id: 'ayam',
+            delta_qty: -10,
+            reason: 'production',
+            note: 'Batch pagi',
+            created_at: '2026-12-28T01:00:00.000Z',
+            updated_at: '2026-12-28T01:00:00.000Z',
+          },
+          {
+            id: 'm2',
+            store_id: 'toko-1',
+            stock_item_id: 'goreng',
+            delta_qty: 10,
+            reason: 'production',
+            note: 'Batch pagi',
+            created_at: '2026-12-28T01:00:00.000Z',
+            updated_at: '2026-12-28T01:00:00.000Z',
+          },
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Dipakai produksi');
+    expect(html).toContain('Hasil produksi');
+    expect(html).toContain('Batch pagi');
   });
 });
