@@ -8,12 +8,13 @@ import {
   DeleteMenuSheet,
   DeleteStockSheet,
   filterStockItems,
+  StockHistoryList,
   StockQtySheet,
   stockCategoryKey,
   stockStatus,
   visibleMenuStockLinks,
 } from './InventoryPage';
-import type { MenuItem, StockItem } from '../types/models';
+import type { MenuItem, StockItem, StockMovement } from '../types/models';
 
 const NOW = '2026-12-04T03:00:00.000Z';
 
@@ -130,6 +131,71 @@ describe('hapus bahan stok di halaman Stok', () => {
     expect(html).toContain('Riwayat mutasi stok');
     expect(html).toContain('Batal');
     expect(html).toContain('>Hapus<');
+  });
+});
+
+describe('riwayat stok di halaman Stok', () => {
+  const mutasi = (
+    id: string,
+    delta_qty: number,
+    reason: StockMovement['reason'],
+    note: string,
+    created_at: string,
+  ): StockMovement => ({
+    id,
+    store_id: 'toko-1',
+    stock_item_id: 'ayam',
+    delta_qty,
+    reason,
+    note,
+    created_at,
+    updated_at: created_at,
+  });
+
+  it('menampilkan penambahan dan pengurangan stok dari yang terbaru beserta sisa stok', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList
+        stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 9 })}
+        movements={[
+          mutasi('m1', 10, 'restock', 'Stok awal', '2026-12-26T01:00:00.000Z'),
+          mutasi('m2', -2, 'sale', 'AG-261227-001', '2026-12-27T01:00:00.000Z'),
+          mutasi('m3', 1, 'void_restore', 'AG-261227-001', '2026-12-27T02:00:00.000Z'),
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Stok dikembalikan');
+    expect(html).toContain('Pesanan AG-261227-001');
+    expect(html).toContain('Terjual');
+    expect(html).toContain('Restock');
+    expect(html).toContain('+10 potong');
+    expect(html).toContain('−2 potong');
+    expect(html).toContain('Sisa 9 potong');
+    expect(html).toContain('Sisa 10 potong');
+    expect(html.indexOf('Stok dikembalikan')).toBeLessThan(html.indexOf('Terjual'));
+    expect(html.indexOf('Terjual')).toBeLessThan(html.indexOf('Stok awal'));
+  });
+
+  it('menampilkan pesan kosong jika bahan belum punya riwayat mutasi', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList stock={stok('ayam', 'Potongan Ayam')} movements={[]} />,
+    );
+
+    expect(html).toContain('Belum ada riwayat penambahan atau pengurangan stok');
+  });
+
+  it('membatasi jumlah riwayat yang tampil dan menyediakan tombol tampilkan lagi', () => {
+    const movements = Array.from({ length: 3 }, (_, index) =>
+      mutasi(`m${index}`, 1, 'restock', `Restock ${index}`, `2026-12-2${index + 1}T01:00:00.000Z`),
+    );
+    const html = renderToStaticMarkup(
+      <StockHistoryList stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 3 })} movements={movements} pageSize={2} />,
+    );
+
+    expect(html).toContain('Restock 2');
+    expect(html).toContain('Restock 1');
+    expect(html).not.toContain('Restock 0');
+    expect(html).toContain('Tampilkan 1 Lagi');
   });
 });
 

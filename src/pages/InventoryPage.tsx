@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Package, Plus, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import { History, Package, Plus, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
 import { EmptyState } from '../components/EmptyState';
@@ -18,7 +18,8 @@ import {
 } from '../db/actions';
 import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
-import { formatQty, formatRupiah, parseQty, parseSignedQty, qtyToInput } from '../lib/format';
+import { formatQty, formatRupiah, formatTanggal, parseQty, parseSignedQty, qtyToInput } from '../lib/format';
+import { buildStockHistory, STOCK_MOVEMENT_LABELS, stockMovementNoteText } from '../lib/stockHistory';
 import {
   DEFAULT_STOCK_CATEGORIES,
   groupStockItems,
@@ -26,7 +27,7 @@ import {
   STOCK_CATEGORY_MAX_LENGTH,
   UNCATEGORIZED_STOCK,
 } from '../lib/stockCategories';
-import type { Category, MenuItem, MenuStockLink, StockItem } from '../types/models';
+import type { Category, MenuItem, MenuStockLink, StockItem, StockMovement } from '../types/models';
 
 /** Bahan terhapus disembunyikan dari daftar stok, pilihan resep, dan kasir. */
 export function activeStockItems(items: readonly StockItem[]): StockItem[] {
@@ -88,7 +89,9 @@ export function filterStockItems(items: readonly StockItem[], options: StockFilt
 const NO_CATEGORIES: Category[] = [];
 const NO_MENUS: MenuItem[] = [];
 const NO_STOCK: StockItem[] = [];
+const NO_MOVEMENTS: StockMovement[] = [];
 const STOCK_UNITS = ['potong', 'ekor', 'kg', 'gram', 'pcs'];
+const HISTORY_PAGE_SIZE = 20;
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
@@ -1184,6 +1187,86 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
   );
 }
 
+interface StockHistoryListProps {
+  movements: readonly StockMovement[];
+  stock: StockItem;
+  pageSize?: number;
+}
+
+/** Daftar mutasi stok satu bahan: penambahan/pengurangan, keterangan, waktu, dan sisa stok. */
+export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZE }: StockHistoryListProps) {
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const entries = buildStockHistory(movements, stock.current_qty);
+
+  if (entries.length === 0) {
+    return (
+      <p className="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-center text-sm text-stone-600">
+        Belum ada riwayat penambahan atau pengurangan stok untuk bahan ini.
+      </p>
+    );
+  }
+
+  const visibleEntries = entries.slice(0, visibleCount);
+  return (
+    <>
+      <ul className="mt-3 space-y-2">
+        {visibleEntries.map(({ movement, balanceAfter }) => {
+          const isIncrease = movement.delta_qty > 0;
+          const note = stockMovementNoteText(movement);
+          return (
+            <li key={movement.id} className="rounded-xl border border-stone-200 p-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="min-w-0 font-semibold break-words">{STOCK_MOVEMENT_LABELS[movement.reason]}</p>
+                <p className={`shrink-0 font-bold tabular-nums ${isIncrease ? 'text-emerald-700' : 'text-red-700'}`}>
+                  {isIncrease ? '+' : '−'}
+                  {formatQty(Math.abs(movement.delta_qty))} {stock.unit}
+                </p>
+              </div>
+              {note !== '' && <p className="mt-1 text-sm break-words text-stone-700">{note}</p>}
+              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-stone-600">
+                <span>{formatTanggal(movement.created_at)}</span>
+                <span className="tabular-nums">
+                  Sisa {formatQty(balanceAfter)} {stock.unit}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {entries.length > visibleCount && (
+        <button
+          type="button"
+          onClick={() => setVisibleCount((count) => count + pageSize)}
+          className={`mt-3 w-full ${SECONDARY_BUTTON}`}
+        >
+          Tampilkan {Math.min(pageSize, entries.length - visibleCount)} Lagi
+        </button>
+      )}
+    </>
+  );
+}
+
+export function StockHistorySheet({ stock, onClose }: { stock: StockItem; onClose: () => void }) {
+  const movements = useLiveQuery(
+    () => db.stock_movements.where('stock_item_id').equals(stock.id).toArray(),
+    [stock.id],
+    NO_MOVEMENTS,
+  );
+
+  return (
+    <Sheet
+      title={`Riwayat Stok: ${stock.name}`}
+      description={`Stok sekarang ${formatQty(stock.current_qty)} ${stock.unit}. Semua penambahan dan pengurangan tercatat di sini.`}
+      onClose={onClose}
+    >
+      <StockHistoryList movements={movements} stock={stock} />
+      <button type="button" onClick={onClose} className={`mt-4 ${PRIMARY_BUTTON}`}>
+        Tutup
+      </button>
+    </Sheet>
+  );
+}
+
 export function DeleteStockSheet({
   stock,
   onConfirm,
@@ -1235,7 +1318,7 @@ export function DeleteStockSheet({
 
 type StockSheetState =
   | { kind: 'form'; stock: StockItem | null }
-  | { kind: 'restock' | 'adjustment' | 'delete'; stock: StockItem }
+  | { kind: 'restock' | 'adjustment' | 'history' | 'delete'; stock: StockItem }
   | null;
 
 const STOCK_STATUS_FILTERS: { key: StockStatusFilter; label: string }[] = [
@@ -1436,6 +1519,15 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                     Penyesuaian Stok
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setSheet({ kind: 'history', stock })}
+                  aria-label={`Riwayat stok ${stock.name}`}
+                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 px-2 text-sm font-medium text-stone-800 hover:bg-stone-200"
+                >
+                  <History size={16} aria-hidden="true" />
+                  Riwayat Stok
+                </button>
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1466,6 +1558,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
       {(sheet?.kind === 'restock' || sheet?.kind === 'adjustment') && (
         <StockQtySheet stock={sheet.stock} mode={sheet.kind} onClose={() => setSheet(null)} />
       )}
+      {sheet?.kind === 'history' && <StockHistorySheet stock={sheet.stock} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'delete' && (
         <DeleteStockSheet
           stock={sheet.stock}
