@@ -8,7 +8,16 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementReason, string> = {
   void_restore: 'Stok dikembalikan',
   restock: 'Restock',
   adjustment: 'Penyesuaian Stok',
+  production: 'Produksi',
 };
+
+/** Label baris riwayat; mutasi produksi dibedakan antara hasil dan bahan yang dipakai. */
+export function stockMovementLabel(movement: Pick<StockMovement, 'reason' | 'delta_qty'>): string {
+  if (movement.reason === 'production') {
+    return movement.delta_qty > 0 ? 'Hasil produksi' : 'Dipakai produksi';
+  }
+  return STOCK_MOVEMENT_LABELS[movement.reason];
+}
 
 /** Keterangan tambahan mutasi: nomor pesanan untuk penjualan/void, atau catatan manual. */
 export function stockMovementNoteText(movement: Pick<StockMovement, 'reason' | 'note'>): string {

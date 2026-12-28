@@ -10,6 +10,7 @@ import {
   deleteStockItem,
   getOpenShift,
   openShift,
+  produceStockItem,
   saveCategory,
   saveMenu,
   saveStaff,
@@ -694,6 +695,189 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     await expect(saveStockItem({ ...dasar, storeId: 'toko-lain', stockItemId: 'ayam' })).rejects.toMatchObject({
       code: 'STOK_TIDAK_DITEMUKAN',
     });
+  });
+});
+
+describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
+  const NOW = '2026-12-04T03:00:00.000Z';
+
+  async function siapkanProduksi() {
+    await db.stock_items.bulkAdd([
+      {
+        id: 'ayam-mentah',
+        store_id: STORE_ID,
+        name: 'Ayam Mentah',
+        unit: 'potong',
+        current_qty: 20,
+        min_alert_qty: 2,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_active: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'ayam-goreng',
+        store_id: STORE_ID,
+        name: 'Ayam Goreng',
+        unit: 'potong',
+        current_qty: 5,
+        min_alert_qty: 2,
+        stock_type: 'finished',
+        production_inputs: [{ stock_item_id: 'ayam-mentah', qty: 1 }],
+        is_active: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'ayam-goreng-kosong',
+        store_id: STORE_ID,
+        name: 'Ayam Goreng Tanpa Resep',
+        unit: 'potong',
+        current_qty: 0,
+        min_alert_qty: 2,
+        stock_type: 'finished',
+        production_inputs: [],
+        is_active: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'box',
+        store_id: STORE_ID,
+        name: 'Box Nasi',
+        unit: 'pcs',
+        current_qty: 10,
+        min_alert_qty: 2,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: true,
+        is_active: true,
+        updated_at: NOW,
+      },
+    ]);
+  }
+
+  beforeEach(siapkanProduksi);
+
+  it('saveStockItem menyimpan tipe jadi dan resep produksi, serta menolak resep tidak valid', async () => {
+    const goreng = await saveStockItem({
+      storeId: STORE_ID,
+      name: 'Ayam Goreng Baru',
+      unit: 'potong',
+      minAlertQty: 1,
+      stockType: 'finished',
+      productionInputs: [{ stock_item_id: 'ayam-mentah', qty: 1 }],
+      initialQty: 3,
+    });
+    expect(goreng).toMatchObject({
+      stock_type: 'finished',
+      production_inputs: [{ stock_item_id: 'ayam-mentah', qty: 1 }],
+    });
+
+    const dasar = { storeId: STORE_ID, name: 'Produk Lain', unit: 'pcs', minAlertQty: 1, stockType: 'finished' as const };
+    const resepSalah = [
+      [{ stock_item_id: 'ayam-mentah', qty: 0 }],
+      [{ stock_item_id: 'ayam-mentah', qty: 1 }, { stock_item_id: 'ayam-mentah', qty: 2 }],
+      [{ stock_item_id: 'box', qty: 1 }],
+      [{ stock_item_id: 'ayam-goreng', qty: 1 }],
+      [{ stock_item_id: 'tidak-ada', qty: 1 }],
+    ];
+    for (const productionInputs of resepSalah) {
+      await expect(saveStockItem({ ...dasar, productionInputs })).rejects.toMatchObject({
+        code: 'RESEP_PRODUKSI_TIDAK_VALID',
+      });
+    }
+    await expect(
+      saveStockItem({
+        storeId: STORE_ID,
+        stockItemId: 'ayam-goreng',
+        name: 'Ayam Goreng',
+        unit: 'potong',
+        minAlertQty: 2,
+        stockType: 'finished',
+        productionInputs: [{ stock_item_id: 'ayam-goreng', qty: 1 }],
+      }),
+    ).rejects.toMatchObject({ code: 'RESEP_PRODUKSI_TIDAK_VALID' });
+
+    const jadiMentah = await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: goreng.id,
+      name: goreng.name,
+      unit: goreng.unit,
+      minAlertQty: goreng.min_alert_qty,
+      stockType: 'raw',
+    });
+    expect(jadiMentah.stock_type).toBe('raw');
+    expect(jadiMentah.production_inputs).toEqual([]);
+
+    const jadiKemasan = await saveStockItem({
+      storeId: STORE_ID,
+      stockItemId: 'ayam-goreng',
+      name: 'Ayam Goreng',
+      unit: 'potong',
+      minAlertQty: 2,
+      stockType: 'finished',
+      isPackaging: true,
+    });
+    expect(jadiKemasan.stock_type).toBe('raw');
+    expect(jadiKemasan.production_inputs).toEqual([]);
+  });
+
+  it('produceStockItem menambah stok jadi, mengurangi bahan mentah, mencatat mutasi produksi, dan sync', async () => {
+    const updated = await produceStockItem({ stockItemId: 'ayam-goreng', qty: 10, note: ' Batch pagi ' });
+
+    expect(updated.current_qty).toBe(15);
+    expect((await db.stock_items.get('ayam-mentah'))?.current_qty).toBe(10);
+    const movements = await db.stock_movements.toArray();
+    expect(movements).toHaveLength(2);
+    const hasil = movements.find((movement) => movement.stock_item_id === 'ayam-goreng')!;
+    const terpakai = movements.find((movement) => movement.stock_item_id === 'ayam-mentah')!;
+    expect(hasil).toMatchObject({ delta_qty: 10, reason: 'production', note: 'Batch pagi' });
+    expect(terpakai).toMatchObject({ delta_qty: -10, reason: 'production', note: 'Batch pagi' });
+    expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
+    expect(await queueRows('stock_items', 'ayam-mentah')).toHaveLength(1);
+    expect(await queueRows('stock_movements', hasil.id)).toHaveLength(1);
+    expect(await queueRows('stock_movements', terpakai.id)).toHaveLength(1);
+  });
+
+  it('produceStockItem memakai catatan default berisi nama bahan jadi', async () => {
+    await produceStockItem({ stockItemId: 'ayam-goreng', qty: 2 });
+
+    const movements = await db.stock_movements.toArray();
+    expect(movements).toHaveLength(2);
+    expect(movements.every((movement) => movement.note === 'Produksi Ayam Goreng')).toBe(true);
+  });
+
+  it('produceStockItem menolak stok mentah kurang dan jumlah tidak valid tanpa mengubah data', async () => {
+    await expect(produceStockItem({ stockItemId: 'ayam-goreng', qty: 30 })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_CUKUP',
+    });
+    for (const qty of [0, -2, Number.NaN, Number.POSITIVE_INFINITY, 0.0001]) {
+      await expect(produceStockItem({ stockItemId: 'ayam-goreng', qty })).rejects.toMatchObject({
+        code: 'JUMLAH_TIDAK_VALID',
+      });
+    }
+    expect((await db.stock_items.get('ayam-goreng'))?.current_qty).toBe(5);
+    expect((await db.stock_items.get('ayam-mentah'))?.current_qty).toBe(20);
+    expect(await db.stock_movements.count()).toBe(0);
+    expect(await db.sync_queue.count()).toBe(0);
+  });
+
+  it('produceStockItem menolak bahan mentah, bahan jadi tanpa resep, atau bahan yang tidak ada', async () => {
+    for (const stockItemId of ['ayam-mentah', 'ayam-goreng-kosong', 'tidak-ada']) {
+      await expect(produceStockItem({ stockItemId, qty: 1 })).rejects.toMatchObject({
+        code: 'PRODUKSI_TIDAK_DIDUKUNG',
+      });
+    }
+    expect(await db.stock_movements.count()).toBe(0);
+  });
+
+  it('deleteStockItem melepas bahan mentah terhapus dari resep produksi bahan jadi lain', async () => {
+    await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam-mentah' });
+
+    const goreng = await db.stock_items.get('ayam-goreng');
+    expect(goreng?.production_inputs).toEqual([]);
+    const queue = await queueRows('stock_items', 'ayam-goreng');
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload.production_inputs).toEqual([]);
   });
 });
 

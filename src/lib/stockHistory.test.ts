@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StockMovement } from '../types/models';
-import { buildStockHistory, stockMovementNoteText } from './stockHistory';
+import { buildStockHistory, stockMovementLabel, stockMovementNoteText } from './stockHistory';
 
 function movement(
   id: string,
@@ -51,6 +51,15 @@ describe('riwayat stok', () => {
 
   it('mengembalikan daftar kosong jika belum ada mutasi', () => {
     expect(buildStockHistory([], 20)).toEqual([]);
+  });
+
+  it('memberi label produksi sesuai arah mutasi', () => {
+    expect(stockMovementLabel({ reason: 'production', delta_qty: 10 })).toBe('Hasil produksi');
+    expect(stockMovementLabel({ reason: 'production', delta_qty: -10 })).toBe('Dipakai produksi');
+    expect(stockMovementLabel({ reason: 'sale', delta_qty: -1 })).toBe('Terjual');
+    expect(stockMovementLabel({ reason: 'void_restore', delta_qty: 1 })).toBe('Stok dikembalikan');
+    expect(stockMovementLabel({ reason: 'restock', delta_qty: 5 })).toBe('Restock');
+    expect(stockMovementLabel({ reason: 'adjustment', delta_qty: -1 })).toBe('Penyesuaian Stok');
   });
 
   it('menuliskan nomor pesanan untuk penjualan dan void, serta catatan manual apa adanya', () => {
