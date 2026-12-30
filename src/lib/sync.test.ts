@@ -543,11 +543,12 @@ describe('openCloudStoreOnEmptyDevice', () => {
     expect(stok.every((item) => item.is_deleted === false)).toBe(true);
   });
 
-  it('stok cloud lama tanpa tipe dan resep produksi dianggap bahan mentah tanpa resep', async () => {
+  it('stok cloud lama tanpa tipe, resep produksi, dan raw_qty dianggap bahan mentah', async () => {
     const { remote } = await populatedCloud();
     for (const row of remote.tables.get('stock_items')?.values() ?? []) {
       delete row.stock_type;
       delete row.production_inputs;
+      delete row.raw_qty;
     }
 
     await openCloudStoreOnEmptyDevice(remote, USER_ID);
@@ -556,6 +557,10 @@ describe('openCloudStoreOnEmptyDevice', () => {
     expect(stok.length).toBeGreaterThan(0);
     expect(stok.every((item) => item.stock_type === 'raw')).toBe(true);
     expect(stok.every((item) => Array.isArray(item.production_inputs) && item.production_inputs.length === 0)).toBe(true);
+    const ayam = stok.find((item) => item.name === 'Potongan Ayam')!;
+    expect(ayam).toMatchObject({ current_qty: 0, raw_qty: 20 });
+    const box = stok.find((item) => item.name === 'Box Nasi')!;
+    expect(box).toMatchObject({ current_qty: 50, raw_qty: 0 });
   });
 
   it('menu cloud lama tanpa is_deleted dianggap belum terhapus', async () => {

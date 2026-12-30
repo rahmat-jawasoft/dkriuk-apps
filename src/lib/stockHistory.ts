@@ -1,4 +1,4 @@
-import type { StockMovement } from '../types/models';
+import type { StockMovement, StockQtyField } from '../types/models';
 
 export type StockMovementReason = StockMovement['reason'];
 
@@ -8,13 +8,13 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementReason, string> = {
   void_restore: 'Stok dikembalikan',
   restock: 'Restock',
   adjustment: 'Penyesuaian Stok',
-  production: 'Produksi',
+  production: 'Siap Jual',
 };
 
-/** Label baris riwayat; mutasi produksi dibedakan antara hasil dan bahan yang dipakai. */
+/** Label baris riwayat; mutasi 'production' adalah perpindahan stok mentah menjadi siap jual. */
 export function stockMovementLabel(movement: Pick<StockMovement, 'reason' | 'delta_qty'>): string {
   if (movement.reason === 'production') {
-    return movement.delta_qty > 0 ? 'Hasil produksi' : 'Dipakai produksi';
+    return movement.delta_qty > 0 ? 'Ditandai siap jual' : 'Dipakai untuk siap jual';
   }
   return STOCK_MOVEMENT_LABELS[movement.reason];
 }
@@ -35,24 +35,42 @@ export interface StockHistoryEntry {
   movement: StockMovement;
   /** Perkiraan sisa stok setelah mutasi ini, dihitung mundur dari stok sekarang. */
   balanceAfter: number;
+  /** Jumlah yang berubah: stok mentah atau stok siap jual. */
+  field: StockQtyField;
 }
 
 function roundQty(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+function movementField(movement: Pick<StockMovement, 'stock_field'>): StockQtyField {
+  return movement.stock_field === 'ready' ? 'ready' : 'raw';
+}
+
 /**
  * Menyusun riwayat mutasi suatu bahan dari yang terbaru, lengkap dengan sisa stok setelah tiap mutasi.
- * Saldo awal dihitung dari `currentQty - jumlah semua delta`, jadi data lama yang belum punya
- * catatan stok awal tetap menampilkan sisa stok yang benar.
+ * Stok mentah (`rawQty`) dan stok siap jual (`currentQty`) dihitung terpisah. Saldo awal dihitung dari
+ * stok sekarang dikurangi jumlah delta pada kolomnya, jadi data lama tanpa catatan stok awal tetap benar.
  */
-export function buildStockHistory(movements: readonly StockMovement[], currentQty: number): StockHistoryEntry[] {
+export function buildStockHistory(
+  movements: readonly StockMovement[],
+  currentQty: number,
+  rawQty = 0,
+): StockHistoryEntry[] {
   const oldestFirst = [...movements].sort(compareOldestFirst);
-  const totalDelta = oldestFirst.reduce((sum, movement) => sum + movement.delta_qty, 0);
-  let balance = roundQty(currentQty - totalDelta);
+  const totalReadyDelta = oldestFirst
+    .filter((movement) => movementField(movement) === 'ready')
+    .reduce((sum, movement) => sum + movement.delta_qty, 0);
+  const totalRawDelta = oldestFirst
+    .filter((movement) => movementField(movement) === 'raw')
+    .reduce((sum, movement) => sum + movement.delta_qty, 0);
+  let readyBalance = roundQty(currentQty - totalReadyDelta);
+  let rawBalance = roundQty(rawQty - totalRawDelta);
   const entries = oldestFirst.map((movement) => {
-    balance = roundQty(balance + movement.delta_qty);
-    return { movement, balanceAfter: balance };
+    const field = movementField(movement);
+    if (field === 'ready') readyBalance = roundQty(readyBalance + movement.delta_qty);
+    else rawBalance = roundQty(rawBalance + movement.delta_qty);
+    return { movement, balanceAfter: field === 'ready' ? readyBalance : rawBalance, field };
   });
   return entries.reverse();
 }

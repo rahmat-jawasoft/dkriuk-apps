@@ -102,6 +102,97 @@ describe('upgrade tipe dan resep produksi stok', () => {
   });
 });
 
+describe('upgrade stok mentah dan siap jual', () => {
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  it('memindahkan stok lama ke raw_qty, mempertahankan finished/kemasan di current_qty, dan menandai kolom mutasi', async () => {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(1).stores({
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+    });
+    await lama.open();
+    await lama.table('stock_items').bulkAdd([
+      {
+        id: 'ayam',
+        store_id: 'toko-1',
+        name: 'Dada Ori',
+        unit: 'potong',
+        current_qty: 20,
+        min_alert_qty: 5,
+        is_active: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'goreng',
+        store_id: 'toko-1',
+        name: 'Ayam Goreng Lama',
+        unit: 'potong',
+        current_qty: 5,
+        min_alert_qty: 2,
+        stock_type: 'finished',
+        is_active: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'box',
+        store_id: 'toko-1',
+        name: 'Box Nasi',
+        category_name: 'Kemasan',
+        unit: 'pcs',
+        current_qty: 10,
+        min_alert_qty: 2,
+        is_active: true,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.table('stock_movements').bulkAdd([
+      {
+        id: 'm-ayam',
+        store_id: 'toko-1',
+        stock_item_id: 'ayam',
+        delta_qty: 20,
+        reason: 'restock',
+        note: 'Stok awal',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: 'm-goreng',
+        store_id: 'toko-1',
+        stock_item_id: 'goreng',
+        delta_qty: 5,
+        reason: 'production',
+        note: 'Batch pagi',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: 'm-box',
+        store_id: 'toko-1',
+        stock_item_id: 'box',
+        delta_qty: 10,
+        reason: 'restock',
+        note: 'Stok awal',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.close();
+
+    await db.open();
+
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 0, raw_qty: 20 });
+    expect(await db.stock_items.get('goreng')).toMatchObject({ current_qty: 5, raw_qty: 0 });
+    expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0, is_packaging: true });
+    expect((await db.stock_movements.get('m-ayam'))?.stock_field).toBe('raw');
+    expect((await db.stock_movements.get('m-goreng'))?.stock_field).toBe('ready');
+    expect((await db.stock_movements.get('m-box'))?.stock_field).toBe('ready');
+  });
+});
+
 describe('upgrade penanda hapus menu', () => {
   beforeEach(async () => {
     await db.delete();

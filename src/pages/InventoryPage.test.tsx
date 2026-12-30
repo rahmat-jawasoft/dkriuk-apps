@@ -8,7 +8,7 @@ import {
   DeleteMenuSheet,
   DeleteStockSheet,
   filterStockItems,
-  ProductionSheet,
+  MarkReadySheet,
   StockHistoryList,
   StockQtySheet,
   stockCategoryKey,
@@ -112,6 +112,9 @@ describe('hapus bahan stok di halaman Stok', () => {
 
     expect(html).toContain('Penyesuaian Stok');
     expect(html).toContain('Jumlah Penyesuaian');
+    expect(html).toContain('Pilih Stok yang Disesuaikan');
+    expect(html).toContain('Stok Mentah');
+    expect(html).toContain('Siap Jual');
     expect(html).toContain('positif menambah stok');
     expect(html).toContain('negatif mengurangi stok');
     expect(html).toContain('+ Tambah');
@@ -142,12 +145,14 @@ describe('riwayat stok di halaman Stok', () => {
     reason: StockMovement['reason'],
     note: string,
     created_at: string,
+    stock_field: StockMovement['stock_field'] = 'ready',
   ): StockMovement => ({
     id,
     store_id: 'toko-1',
     stock_item_id: 'ayam',
     delta_qty,
     reason,
+    stock_field,
     note,
     created_at,
     updated_at: created_at,
@@ -171,10 +176,27 @@ describe('riwayat stok di halaman Stok', () => {
     expect(html).toContain('Restock');
     expect(html).toContain('+10 potong');
     expect(html).toContain('−2 potong');
-    expect(html).toContain('Sisa 9 potong');
-    expect(html).toContain('Sisa 10 potong');
+    expect(html).toContain('Sisa Siap Jual 9 potong');
+    expect(html).toContain('Sisa Siap Jual 10 potong');
     expect(html.indexOf('Stok dikembalikan')).toBeLessThan(html.indexOf('Terjual'));
     expect(html.indexOf('Terjual')).toBeLessThan(html.indexOf('Stok awal'));
+  });
+
+  it('menghitung sisa stok mentah dan siap jual secara terpisah', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList
+        stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 8, raw_qty: 15 })}
+        movements={[
+          mutasi('m1', 10, 'restock', 'Stok awal', '2026-12-26T01:00:00.000Z', 'raw'),
+          mutasi('m2', 10, 'production', 'Batch pagi', '2026-12-27T01:00:00.000Z', 'ready'),
+          mutasi('m3', -2, 'sale', 'AG-261227-001', '2026-12-27T02:00:00.000Z', 'ready'),
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Sisa Stok Mentah 15 potong');
+    expect(html).toContain('Sisa Siap Jual 10 potong');
+    expect(html).toContain('Sisa Siap Jual 8 potong');
   });
 
   it('menampilkan pesan kosong jika bahan belum punya riwayat mutasi', () => {
@@ -187,7 +209,7 @@ describe('riwayat stok di halaman Stok', () => {
 
   it('membatasi jumlah riwayat yang tampil dan menyediakan tombol tampilkan lagi', () => {
     const movements = Array.from({ length: 3 }, (_, index) =>
-      mutasi(`m${index}`, 1, 'restock', `Restock ${index}`, `2026-12-2${index + 1}T01:00:00.000Z`),
+      mutasi(`m${index}`, 1, 'restock', `Restock ${index}`, `2026-12-2${index + 1}T01:00:00.000Z`, 'raw'),
     );
     const html = renderToStaticMarkup(
       <StockHistoryList stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 3 })} movements={movements} pageSize={2} />,
@@ -234,54 +256,35 @@ describe('filter bahan stok di halaman Stok', () => {
     expect(filterStockItems(daftar, { search: 'box', category: 'bumbu' })).toEqual([]);
   });
 
-  it('menyaring jenis bahan mentah dan jadi tanpa mencampur kemasan', () => {
-    const jenis = [
-      stok('ayam', 'Ayam Mentah', false, { stock_type: 'raw' }),
-      stok('lama', 'Bahan Lama', false),
-      stok('goreng', 'Ayam Goreng', false, { stock_type: 'finished' }),
-      stok('box', 'Box Nasi', false, { stock_type: 'raw', is_packaging: true }),
-    ];
-
-    expect(filterStockItems(jenis, { type: 'raw' }).map((item) => item.id)).toEqual(['ayam', 'lama']);
-    expect(filterStockItems(jenis, { type: 'finished' }).map((item) => item.id)).toEqual(['goreng']);
-    expect(filterStockItems(jenis, { type: 'all' })).toHaveLength(4);
-  });
 });
 
-describe('produksi stok jadi di halaman Stok', () => {
-  it('ProductionSheet menampilkan judul, jumlah, dan bahan mentah yang akan berkurang', () => {
-    const goreng = stok('goreng', 'Ayam Goreng', false, {
-      stock_type: 'finished',
-      current_qty: 5,
-      production_inputs: [{ stock_item_id: 'ayam', qty: 1 }],
-    });
+describe('stok siap jual di halaman Stok', () => {
+  it('MarkReadySheet menampilkan judul, jumlah dari stok mentah, dan angka sekarang', () => {
+    const dada = stok('dada', 'Dada Ori', false, { current_qty: 5, raw_qty: 20 });
     const html = renderToStaticMarkup(
       <ToastProvider>
-        <ProductionSheet
-          stock={goreng}
-          stockItems={[stok('ayam', 'Ayam Mentah', false, { current_qty: 20 }), goreng]}
-          onClose={() => {}}
-        />
+        <MarkReadySheet stock={dada} onClose={() => {}} />
       </ToastProvider>,
     );
 
-    expect(html).toContain('Selesai Produksi: Ayam Goreng');
-    expect(html).toContain('Jumlah yang Diproduksi');
-    expect(html).toContain('Ayam Mentah');
-    expect(html).toContain('Stok Ayam Goreng sekarang');
+    expect(html).toContain('Tandai Siap Jual: Dada Ori');
+    expect(html).toContain('Jumlah dari Stok Mentah');
+    expect(html).toContain('Stok mentah sekarang');
+    expect(html).toContain('Siap jual sekarang');
   });
 
-  it('StockHistoryList membedakan hasil produksi dan bahan yang dipakai produksi', () => {
+  it('StockHistoryList membedakan stok mentah yang ditandai siap jual dan hasilnya', () => {
     const html = renderToStaticMarkup(
       <StockHistoryList
-        stock={stok('goreng', 'Ayam Goreng', false, { current_qty: 15 })}
+        stock={stok('dada', 'Dada Ori', false, { current_qty: 15, raw_qty: 10 })}
         movements={[
           {
             id: 'm1',
             store_id: 'toko-1',
-            stock_item_id: 'ayam',
+            stock_item_id: 'dada',
             delta_qty: -10,
             reason: 'production',
+            stock_field: 'raw',
             note: 'Batch pagi',
             created_at: '2026-12-28T01:00:00.000Z',
             updated_at: '2026-12-28T01:00:00.000Z',
@@ -289,9 +292,10 @@ describe('produksi stok jadi di halaman Stok', () => {
           {
             id: 'm2',
             store_id: 'toko-1',
-            stock_item_id: 'goreng',
+            stock_item_id: 'dada',
             delta_qty: 10,
             reason: 'production',
+            stock_field: 'ready',
             note: 'Batch pagi',
             created_at: '2026-12-28T01:00:00.000Z',
             updated_at: '2026-12-28T01:00:00.000Z',
@@ -300,8 +304,10 @@ describe('produksi stok jadi di halaman Stok', () => {
       />,
     );
 
-    expect(html).toContain('Dipakai produksi');
-    expect(html).toContain('Hasil produksi');
+    expect(html).toContain('Dipakai untuk siap jual');
+    expect(html).toContain('Ditandai siap jual');
+    expect(html).toContain('Sisa Stok Mentah 10 potong');
+    expect(html).toContain('Sisa Siap Jual 15 potong');
     expect(html).toContain('Batch pagi');
   });
 });

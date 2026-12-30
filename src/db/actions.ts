@@ -32,7 +32,7 @@ import type {
   StaffRole,
   StockItem,
   StockMovement,
-  StockType,
+  StockQtyField,
   Store,
   SyncQueueItem,
 } from '../types/models';
@@ -72,8 +72,7 @@ export type ActionErrorCode =
   | 'ALASAN_KOSONG'
   | 'KEMASAN_TIDAK_VALID'
   | 'STOK_SAUS_TIDAK_VALID'
-  | 'RESEP_PRODUKSI_TIDAK_VALID'
-  | 'PRODUKSI_TIDAK_DIDUKUNG'
+  | 'STOK_TIDAK_BISA_SIAP_JUAL'
   | 'TOKO_SUDAH_TERHUBUNG'
   | 'TELEGRAM_TIDAK_VALID';
 
@@ -527,6 +526,7 @@ export async function completeOrder(input: CompleteOrderInput): Promise<Order> {
         stock_item_id: stockItemId,
         delta_qty: -usedQty,
         reason: 'sale',
+        stock_field: 'ready',
         note: order.order_number,
         created_at: nowIso,
         updated_at: nowIso,
@@ -557,17 +557,31 @@ function isValidQty(value: number): boolean {
 
 export type AdjustStockInput =
   | { stockItemId: string; reason: 'restock'; addQty: number; note?: string }
-  | { stockItemId: string; reason: 'adjustment'; deltaQty: number; note?: string };
+  | { stockItemId: string; reason: 'adjustment'; deltaQty: number; note?: string; stockField?: StockQtyField };
+
+function stockQty(stock: StockItem, field: StockQtyField): number {
+  return field === 'raw' ? stock.raw_qty ?? 0 : stock.current_qty;
+}
+
+function withStockQty(stock: StockItem, field: StockQtyField, qty: number): StockItem {
+  return field === 'raw' ? { ...stock, raw_qty: qty } : { ...stock, current_qty: qty };
+}
 
 /**
  * Restock (menambah `addQty`) atau Penyesuaian Stok (menambah/mengurangi sesuai `deltaQty`;
- * positif menambah, negatif mengurangi). Mengubah current_qty dan mencatat satu StockMovement
- * dalam satu transaksi. Penyesuaian 0 tidak mencatat apa pun.
+ * positif menambah, negatif mengurangi). Restock menambah stok mentah (atau stok kemasan untuk kemasan);
+ * Penyesuaian bisa memilih stok mentah atau siap jual. Mencatat satu StockMovement dalam satu transaksi.
+ * Penyesuaian 0 tidak mencatat apa pun.
  */
 export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
   return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
     const stock = await db.stock_items.get(input.stockItemId);
     if (!stock || stock.is_deleted === true) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+    const isPackaging = stock.is_packaging === true;
+    const field: StockQtyField =
+      input.reason === 'restock'
+        ? isPackaging ? 'ready' : 'raw'
+        : isPackaging ? 'ready' : input.stockField ?? 'raw';
 
     let delta: number;
     if (input.reason === 'restock') {
@@ -577,17 +591,22 @@ export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
       if (!Number.isFinite(input.deltaQty)) throw new ActionError('JUMLAH_TIDAK_VALID');
       delta = roundQty(input.deltaQty);
       if (delta === 0) return stock;
-      if (roundQty(stock.current_qty + delta) < 0) throw new ActionError('STOK_TIDAK_CUKUP');
+      if (roundQty(stockQty(stock, field) + delta) < 0) throw new ActionError('STOK_TIDAK_CUKUP');
     }
 
     const now = new Date().toISOString();
-    const updated: StockItem = { ...stock, current_qty: roundQty(stock.current_qty + delta), updated_at: now };
+    const updated = withStockQty(
+      { ...stock, updated_at: now },
+      field,
+      roundQty(stockQty(stock, field) + delta),
+    );
     const movement: StockMovement = {
       id: crypto.randomUUID(),
       store_id: stock.store_id,
       stock_item_id: stock.id,
       delta_qty: delta,
       reason: input.reason,
+      stock_field: field,
       note: (input.note ?? '').trim(),
       created_at: now,
       updated_at: now,
@@ -608,58 +627,11 @@ export interface SaveStockItemInput {
   categoryName?: string | null; // undefined saat edit: pertahankan nilai sebelumnya
   unit: string;
   minAlertQty: number;
-  /** Hanya untuk bahan baru; dicatat sebagai StockMovement 'restock' bercatatan "Stok awal". */
+  /** Hanya untuk bahan baru; masuk ke stok mentah (atau stok kemasan untuk kemasan), dicatat sebagai "Stok awal". */
   initialQty?: number;
   isActive?: boolean;
   /** true untuk kemasan/plastik yang dipilih kasir saat checkout. undefined saat edit: pertahankan nilai sebelumnya. */
   isPackaging?: boolean;
-  /** 'finished' untuk stok siap jual; undefined saat edit: pertahankan nilai sebelumnya. */
-  stockType?: StockType;
-  /** Resep produksi stok jadi: bahan mentah yang berkurang per 1 satuan hasil. */
-  productionInputs?: MenuStockLink[];
-}
-
-function normalizeProductionInputs(links: readonly MenuStockLink[]): MenuStockLink[] {
-  return links.map((link) => ({ stock_item_id: link.stock_item_id, qty: roundQty(link.qty) }));
-}
-
-async function assertValidProductionInputs(
-  storeId: string,
-  targetId: string,
-  links: readonly MenuStockLink[],
-): Promise<void> {
-  const seen = new Set<string>();
-  for (const link of links) {
-    if (!Number.isFinite(link.qty) || link.qty <= 0) throw new ActionError('RESEP_PRODUKSI_TIDAK_VALID');
-    if (link.stock_item_id === targetId || seen.has(link.stock_item_id)) {
-      throw new ActionError('RESEP_PRODUKSI_TIDAK_VALID');
-    }
-    seen.add(link.stock_item_id);
-    const stock = await db.stock_items.get(link.stock_item_id);
-    if (
-      !stock ||
-      stock.store_id !== storeId ||
-      stock.is_deleted === true ||
-      stock.is_packaging === true ||
-      stock.stock_type === 'finished'
-    ) {
-      throw new ActionError('RESEP_PRODUKSI_TIDAK_VALID');
-    }
-  }
-}
-
-async function removeProductionReferences(storeId: string, stockItemId: string, now: string): Promise<void> {
-  const allStock = await db.stock_items.where('store_id').equals(storeId).toArray();
-  for (const item of allStock) {
-    if (item.id === stockItemId || !item.production_inputs?.some((link) => link.stock_item_id === stockItemId)) continue;
-    const updatedItem: StockItem = {
-      ...item,
-      production_inputs: item.production_inputs.filter((link) => link.stock_item_id !== stockItemId),
-      updated_at: now,
-    };
-    await db.stock_items.put(updatedItem);
-    await enqueueSync('stock_items', updatedItem);
-  }
 }
 
 /** Tambah bahan stok baru atau ubah nama, satuan, batas peringatan, dan status aktifnya. Jumlah stok tidak diubah di sini. */
@@ -682,53 +654,36 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
         throw new ActionError('STOK_TIDAK_DITEMUKAN');
       }
       const isPackaging = input.isPackaging ?? existing.is_packaging ?? false;
-      const stockType: StockType = isPackaging ? 'raw' : (input.stockType ?? existing.stock_type ?? 'raw');
-      const productionInputs =
-        stockType === 'finished'
-          ? normalizeProductionInputs(input.productionInputs ?? existing.production_inputs ?? [])
-          : [];
-      if (stockType === 'finished') {
-        await assertValidProductionInputs(input.storeId, existing.id, productionInputs);
-      }
       const updated: StockItem = {
         ...existing,
+        raw_qty: existing.raw_qty ?? 0,
+        stock_type: existing.stock_type ?? 'raw',
+        production_inputs: existing.production_inputs ?? [],
         name,
         category_name: input.categoryName === undefined ? existing.category_name ?? null : category,
         unit,
         min_alert_qty: roundQty(input.minAlertQty),
-        stock_type: stockType,
-        production_inputs: productionInputs,
         is_active: input.isActive ?? existing.is_active,
         is_packaging: isPackaging,
         updated_at: now,
       };
       await db.stock_items.put(updated);
       await enqueueSync('stock_items', updated);
-      // Bahan yang berubah menjadi stok jadi/kemasan tidak lagi sah sebagai bahan mentah produksi.
-      if (stockType === 'finished' || isPackaging) {
-        await removeProductionReferences(input.storeId, updated.id, now);
-      }
       return updated;
     }
 
     const isPackaging = input.isPackaging ?? false;
-    const stockType: StockType = isPackaging ? 'raw' : (input.stockType ?? 'raw');
-    const productionInputs =
-      stockType === 'finished' ? normalizeProductionInputs(input.productionInputs ?? []) : [];
-    if (stockType === 'finished') {
-      await assertValidProductionInputs(input.storeId, '', productionInputs);
-    }
-
     const created: StockItem = {
       id: crypto.randomUUID(),
       store_id: input.storeId,
       name,
       category_name: category,
       unit,
-      current_qty: roundQty(initialQty),
+      current_qty: isPackaging ? roundQty(initialQty) : 0,
+      raw_qty: isPackaging ? 0 : roundQty(initialQty),
       min_alert_qty: roundQty(input.minAlertQty),
-      stock_type: stockType,
-      production_inputs: productionInputs,
+      stock_type: 'raw',
+      production_inputs: [],
       is_active: input.isActive ?? true,
       is_packaging: isPackaging,
       is_deleted: false,
@@ -736,13 +691,14 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
     };
     await db.stock_items.add(created);
     await enqueueSync('stock_items', created);
-    if (created.current_qty > 0) {
+    if (initialQty > 0) {
       const movement: StockMovement = {
         id: crypto.randomUUID(),
         store_id: input.storeId,
         stock_item_id: created.id,
-        delta_qty: created.current_qty,
+        delta_qty: roundQty(initialQty),
         reason: 'restock',
+        stock_field: isPackaging ? 'ready' : 'raw',
         note: 'Stok awal',
         created_at: now,
         updated_at: now,
@@ -754,105 +710,67 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
   });
 }
 
-export interface ProduceStockInput {
+export interface MarkStockReadyInput {
   stockItemId: string;
-  /** Jumlah satuan hasil jadi yang dibuat. */
+  /** Jumlah dari stok mentah yang dipindahkan menjadi stok siap jual. */
   qty: number;
   note?: string;
 }
 
 /**
- * Catat produksi bahan jadi: tambah stok jadi dan kurangi bahan mentah sesuai resep
- * `production_inputs` dalam satu transaksi. Stok mentah tidak boleh menjadi minus.
+ * Pindahkan sebagian/seluruh stok mentah menjadi siap jual dalam satu transaksi:
+ * raw_qty berkurang, current_qty bertambah, dan tercatat dua StockMovement alasan 'production'.
  */
-export async function produceStockItem(input: ProduceStockInput): Promise<StockItem> {
+export async function markStockReady(input: MarkStockReadyInput): Promise<StockItem> {
   if (!Number.isFinite(input.qty)) throw new ActionError('JUMLAH_TIDAK_VALID');
   const qty = roundQty(input.qty);
   if (qty <= 0) throw new ActionError('JUMLAH_TIDAK_VALID');
 
   return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
-    const finished = await db.stock_items.get(input.stockItemId);
-    if (!finished || finished.is_deleted === true) throw new ActionError('PRODUKSI_TIDAK_DIDUKUNG');
-    const recipe = finished.production_inputs ?? [];
-    if (finished.stock_type !== 'finished' || recipe.length === 0) {
-      throw new ActionError('PRODUKSI_TIDAK_DIDUKUNG');
-    }
-
-    const inputs: { stock: StockItem; neededQty: number }[] = [];
-    const seen = new Set<string>();
-    for (const link of recipe) {
-      if (
-        seen.has(link.stock_item_id) ||
-        !Number.isFinite(link.qty) ||
-        link.qty <= 0 ||
-        link.stock_item_id === finished.id
-      ) {
-        throw new ActionError('RESEP_PRODUKSI_TIDAK_VALID');
-      }
-      seen.add(link.stock_item_id);
-      const raw = await db.stock_items.get(link.stock_item_id);
-      if (
-        !raw ||
-        raw.store_id !== finished.store_id ||
-        raw.is_deleted === true ||
-        raw.is_active === false ||
-        raw.is_packaging === true ||
-        raw.stock_type === 'finished'
-      ) {
-        throw new ActionError('RESEP_PRODUKSI_TIDAK_VALID');
-      }
-      const neededQty = roundQty(link.qty * qty);
-      if (neededQty <= 0) throw new ActionError('JUMLAH_TIDAK_VALID');
-      if (raw.current_qty + 1e-9 < neededQty) throw new ActionError('STOK_TIDAK_CUKUP');
-      inputs.push({ stock: raw, neededQty });
-    }
+    const stock = await db.stock_items.get(input.stockItemId);
+    if (!stock || stock.is_deleted === true) throw new ActionError('STOK_TIDAK_DITEMUKAN');
+    if (stock.is_packaging === true) throw new ActionError('STOK_TIDAK_BISA_SIAP_JUAL');
+    const rawQty = stock.raw_qty ?? 0;
+    if (rawQty + 1e-9 < qty) throw new ActionError('STOK_TIDAK_CUKUP');
 
     const now = new Date().toISOString();
     const trimmedNote = (input.note ?? '').trim();
-    const note = trimmedNote === '' ? `Produksi ${finished.name}` : trimmedNote;
-
-    for (const { stock: raw, neededQty } of inputs) {
-      const updatedRaw: StockItem = {
-        ...raw,
-        current_qty: roundQty(raw.current_qty - neededQty),
-        updated_at: now,
-      };
-      const movement: StockMovement = {
-        id: crypto.randomUUID(),
-        store_id: finished.store_id,
-        stock_item_id: raw.id,
-        delta_qty: -neededQty,
-        reason: 'production',
-        note,
-        created_at: now,
-        updated_at: now,
-      };
-      await db.stock_items.put(updatedRaw);
-      await enqueueSync('stock_items', updatedRaw);
-      await db.stock_movements.add(movement);
-      await enqueueSync('stock_movements', movement);
-    }
-
-    const updatedFinished: StockItem = {
-      ...finished,
-      current_qty: roundQty(finished.current_qty + qty),
+    const note = trimmedNote === '' ? `Siap jual ${stock.name}` : trimmedNote;
+    const updated: StockItem = {
+      ...stock,
+      raw_qty: roundQty(rawQty - qty),
+      current_qty: roundQty(stock.current_qty + qty),
       updated_at: now,
     };
-    const finishedMovement: StockMovement = {
+    const rawMovement: StockMovement = {
       id: crypto.randomUUID(),
-      store_id: finished.store_id,
-      stock_item_id: finished.id,
-      delta_qty: qty,
+      store_id: stock.store_id,
+      stock_item_id: stock.id,
+      delta_qty: -qty,
       reason: 'production',
+      stock_field: 'raw',
       note,
       created_at: now,
       updated_at: now,
     };
-    await db.stock_items.put(updatedFinished);
-    await enqueueSync('stock_items', updatedFinished);
-    await db.stock_movements.add(finishedMovement);
-    await enqueueSync('stock_movements', finishedMovement);
-    return updatedFinished;
+    const readyMovement: StockMovement = {
+      id: crypto.randomUUID(),
+      store_id: stock.store_id,
+      stock_item_id: stock.id,
+      delta_qty: qty,
+      reason: 'production',
+      stock_field: 'ready',
+      note,
+      created_at: now,
+      updated_at: now,
+    };
+    await db.stock_items.put(updated);
+    await enqueueSync('stock_items', updated);
+    await db.stock_movements.add(rawMovement);
+    await enqueueSync('stock_movements', rawMovement);
+    await db.stock_movements.add(readyMovement);
+    await enqueueSync('stock_movements', readyMovement);
+    return updated;
   });
 }
 
@@ -865,7 +783,7 @@ export interface DeleteStockItemInput {
  * Hapus bahan stok secara sementara (soft-delete): menandai is_deleted, mematikan is_active,
  * melepas bahan itu dari resep menu dan dari bahan saus lebih di profil toko. Barisnya sengaja
  * tidak dihapus karena stock_movements ber-FK ke sini, void butuh baris ini, dan Supabase
- * tidak memberi grant DELETE. Tidak mencatat StockMovement atau mengubah current_qty.
+ * tidak memberi grant DELETE. Tidak mencatat StockMovement atau mengubah jumlah stok.
  */
 export async function deleteStockItem(input: DeleteStockItemInput): Promise<StockItem> {
   return db.transaction('rw', [db.stock_items, db.stores, db.menu_items, db.sync_queue], async () => {
@@ -899,8 +817,6 @@ export async function deleteStockItem(input: DeleteStockItemInput): Promise<Stoc
       await enqueueSync('menu_items', updatedMenu);
     }
 
-    // Resep produksi bahan jadi lain tidak boleh menyisakan bahan mentah yang sudah dihapus.
-    await removeProductionReferences(input.storeId, deleted.id, now);
     return deleted;
   });
 }
@@ -1277,13 +1193,30 @@ export async function voidOrder(orderId: string, voidReason: string): Promise<Or
       const stock = await db.stock_items.get(stockItemId);
       // Bahan stok tidak pernah dihapus (soft-delete), tapi cadangan lama bisa saja tidak memuatnya.
       if (!stock) continue;
-      const updatedStock: StockItem = { ...stock, current_qty: roundQty(stock.current_qty + usedQty), updated_at: now };
+      // Kembalikan ke kolom yang dulu dipotong penjualan order ini (order lama bisa dari stok mentah).
+      const saleMovement = (await db.stock_movements
+        .where('stock_item_id')
+        .equals(stockItemId)
+        .filter(
+          (movement) =>
+            movement.store_id === order.store_id &&
+            movement.reason === 'sale' &&
+            movement.note === order.order_number,
+        )
+        .toArray())[0];
+      const field: StockQtyField = saleMovement?.stock_field === 'raw' ? 'raw' : 'ready';
+      const updatedStock = withStockQty(
+        { ...stock, updated_at: now },
+        field,
+        roundQty(stockQty(stock, field) + usedQty),
+      );
       const movement: StockMovement = {
         id: crypto.randomUUID(),
         store_id: order.store_id,
         stock_item_id: stockItemId,
         delta_qty: usedQty,
         reason: 'void_restore',
+        stock_field: field,
         note: order.order_number,
         created_at: now,
         updated_at: now,

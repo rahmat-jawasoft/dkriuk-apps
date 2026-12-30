@@ -87,6 +87,31 @@ export class AppDatabase extends Dexie {
       stock.stock_type ??= 'raw';
       stock.production_inputs ??= [];
     }));
+    this.version(10).stores({}).upgrade(async (tx) => {
+      const stocks = await tx.table<StockItem, string>('stock_items').toArray();
+      // Stok lama non-kemasan yang bukan 'finished' adalah stok mentah: pindahkan ke raw_qty.
+      // Stok 'finished' lama dan kemasan sudah memakai current_qty sebagai stok siap jual/stok kemasan.
+      const legacyReadyIds = new Set(
+        stocks
+          .filter((stock) => stock.stock_type === 'finished' || stock.is_packaging === true)
+          .map((stock) => stock.id),
+      );
+      await tx.table('stock_items').toCollection().modify((stock: StockItem) => {
+        if (stock.raw_qty == null) {
+          if (stock.is_packaging === true || stock.stock_type === 'finished') {
+            stock.raw_qty = 0;
+          } else {
+            stock.raw_qty = stock.current_qty;
+            stock.current_qty = 0;
+          }
+        }
+      });
+      await tx.table('stock_movements').toCollection().modify((movement: StockMovement) => {
+        if (movement.stock_field == null) {
+          movement.stock_field = legacyReadyIds.has(movement.stock_item_id) ? 'ready' : 'raw';
+        }
+      });
+    });
   }
 }
 

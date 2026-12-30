@@ -3,18 +3,36 @@ import type { SyncQueueItem } from '../types/models';
 import { localDateKey } from './format';
 import { normalizeStockCategory } from './stockCategories';
 
-/** Cadangan lama tidak punya is_packaging/is_deleted; normalisasi keduanya saat dipulihkan. */
+/** Cadangan lama tidak punya is_packaging/is_deleted/raw_qty; normalisasi saat dipulihkan. */
 function migrasiStokLama(row: BackupRecord): BackupRecord {
   const penandaKemasan = row.is_packaging !== undefined
     ? row.is_packaging
     : normalizeStockCategory(typeof row.category_name === 'string' ? row.category_name : null)?.toLocaleLowerCase('id') === 'kemasan';
+  const legacyReady = penandaKemasan === true || row.stock_type === 'finished';
+  let currentQty = typeof row.current_qty === 'number' ? row.current_qty : 0;
+  let rawQty = typeof row.raw_qty === 'number' ? row.raw_qty : null;
+  if (rawQty === null) {
+    // Data lama non-kemasan yang belum 'finished' adalah stok mentah: pindahkan jumlahnya ke raw_qty.
+    rawQty = legacyReady ? 0 : currentQty;
+    if (!legacyReady) currentQty = 0;
+  }
   return {
     ...row,
+    current_qty: currentQty,
+    raw_qty: rawQty,
     is_packaging: penandaKemasan,
     is_deleted: row.is_deleted ?? false,
     stock_type: row.stock_type ?? 'raw',
     production_inputs: row.production_inputs ?? [],
   };
+}
+
+/** Mutasi lama belum punya stock_field; tentukan dari jenis bahan asalnya. */
+function migrasiMutasiLama(row: BackupRecord, stockById: ReadonlyMap<string, BackupRecord>): BackupRecord {
+  if (row.stock_field === 'raw' || row.stock_field === 'ready') return row;
+  const stock = stockById.get(String(row.stock_item_id));
+  const legacyReady = stock?.is_packaging === true || stock?.stock_type === 'finished';
+  return { ...row, stock_field: legacyReady ? 'ready' : 'raw' };
 }
 
 /** Cadangan lama tidak punya penanda hapus menu; menu lama dianggap belum dihapus. */
@@ -158,12 +176,16 @@ export async function restoreBackup(backup: BackupFile): Promise<void> {
 
     const now = new Date().toISOString();
     const queue: SyncQueueItem[] = [];
+    const normalizedStockItems = backup.tables.stock_items.map(migrasiStokLama);
+    const stockById = new Map(normalizedStockItems.map((row) => [row.id, row]));
     for (const name of BACKUP_TABLES) {
       const rows = name === 'stock_items'
-        ? backup.tables[name].map(migrasiStokLama)
+        ? normalizedStockItems
         : name === 'menu_items'
           ? backup.tables[name].map(migrasiMenuLama)
-          : backup.tables[name];
+          : name === 'stock_movements'
+            ? backup.tables[name].map((row) => migrasiMutasiLama(row, stockById))
+            : backup.tables[name];
       await db.table<BackupRecord, string>(name).bulkPut(rows);
       for (const row of rows) {
         queue.push({ table_name: name, record_id: row.id, payload: { ...row }, created_at: now, retry_count: 0, last_error: null });

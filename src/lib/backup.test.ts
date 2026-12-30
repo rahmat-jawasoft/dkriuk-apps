@@ -146,6 +146,30 @@ describe('importBackup', () => {
     expect(stok.every((item) => Array.isArray(item.production_inputs) && item.production_inputs.length === 0)).toBe(true);
   });
 
+  it('cadangan lama tanpa raw_qty dan stock_field memulihkan stok mentah dan siap jual', async () => {
+    await buatTokoBerisi();
+    const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;
+    for (const item of backup.tables.stock_items) {
+      delete item.raw_qty;
+      item.current_qty = 20;
+      if (item.name === 'Box Nasi') {
+        item.is_packaging = true;
+      }
+    }
+    for (const movement of backup.tables.stock_movements) delete movement.stock_field;
+
+    await clearDatabase();
+    await importBackup(asFile(backup));
+
+    const ayam = backup.tables.stock_items.find((item) => item.name === 'Potongan Ayam')!;
+    const box = backup.tables.stock_items.find((item) => item.name === 'Box Nasi')!;
+    expect(await db.stock_items.get(ayam.id)).toMatchObject({ current_qty: 0, raw_qty: 20 });
+    expect(await db.stock_items.get(box.id)).toMatchObject({ current_qty: 20, raw_qty: 0 });
+    const movements = await db.stock_movements.toArray();
+    expect(movements.length).toBeGreaterThan(0);
+    expect(movements.every((movement) => movement.stock_field === 'raw' || movement.stock_field === 'ready')).toBe(true);
+  });
+
   it('cadangan lama tanpa is_deleted memulihkan menu sebagai belum terhapus', async () => {
     await buatTokoBerisi();
     const backup = JSON.parse(JSON.stringify(await exportBackup())) as BackupFile;

@@ -6,6 +6,8 @@ export type OrderStatus = 'completed' | 'voided';
 export type ExpenseCategory = 'bahan_baku' | 'operasional' | 'gaji' | 'lainnya';
 export type ShiftStatus = 'open' | 'closed';
 export type StockType = 'raw' | 'finished';
+/** Kolom jumlah stok yang berubah pada satu mutasi: stok mentah atau siap jual. */
+export type StockQtyField = 'raw' | 'ready';
 
 export interface Store {
   id: string;                     // crypto.randomUUID() saat toko dibuat (BUKAN UUID tetap)
@@ -79,11 +81,14 @@ export interface StockItem {
   category_name?: string | null;  // Tidak ada pada stok/cadangan lama; terpisah dari kategori menu.
   is_packaging?: boolean;         // Kemasan/plastik: dipilih kasir saat checkout, bukan dipotong otomatis per porsi. Tidak ada pada data lama.
   unit: string;                   // "potong" | "ekor" | "kg" | "gram" | "pcs"
-  current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
+  /** Stok siap jual yang dipakai Kasir (untuk kemasan: stok kemasan). Boleh pecahan (mis. 2.5 kg). */
+  current_qty: number;
+  /** Stok mentah yang belum ditandai siap jual. Tidak ada pada data lama; dianggap 0. */
+  raw_qty?: number;
   min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty
-  /** Bahan mentah atau stok siap jual. Tidak ada pada data lama; dianggap 'raw'. */
+  /** Data lama jenis bahan; tidak dipakai lagi di UI. Tidak ada pada data lama; dianggap 'raw'. */
   stock_type?: StockType;
-  /** Data lama resep produksi (tidak dipakai lagi di UI). Tidak ada pada data lama. */
+  /** Data lama resep produksi; tidak dipakai lagi di UI. Tidak ada pada data lama. */
   production_inputs?: MenuStockLink[];
   is_active: boolean;
   /** Penanda hapus sementara: baris tetap ada untuk riwayat, void, dan sinkronisasi. Data lama tidak punya field ini. */
@@ -97,6 +102,8 @@ export interface StockMovement {
   stock_item_id: string;
   delta_qty: number;              // Negatif saat terjual, positif saat restock / void_restore. Boleh pecahan
   reason: 'sale' | 'void_restore' | 'restock' | 'adjustment' | 'production';
+  /** 'ready' = current_qty (siap jual/kemasan), 'raw' = raw_qty (stok mentah). Data lama dianggap 'raw'. */
+  stock_field?: StockQtyField;
   note: string;                   // Untuk 'sale' dan 'void_restore' isi dengan order_number
   created_at: string;
   updated_at: string;             // Disamakan ada di semua tabel agar sync pull seragam

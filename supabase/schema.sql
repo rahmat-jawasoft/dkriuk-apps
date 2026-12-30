@@ -89,9 +89,10 @@ create table if not exists public.stock_items (
   store_id uuid not null references public.stores (id),
   name text not null,
   unit text not null,
-  current_qty numeric(12, 3) not null default 0,   -- bukan uang; stok bersatuan kg bisa pecahan
+  current_qty numeric(12, 3) not null default 0,   -- stok siap jual yang dipakai Kasir (kemasan: stok kemasan)
+  raw_qty numeric(12, 3) not null default 0,       -- stok mentah yang belum ditandai siap jual
   min_alert_qty numeric(12, 3) not null default 0,
-  stock_type text not null default 'raw',          -- bahan mentah atau stok siap jual
+  stock_type text not null default 'raw',          -- data lama jenis bahan; tidak dipakai di UI baru
   production_inputs jsonb not null default '[]'::jsonb, -- data lama: bahan mentah per 1 satuan hasil
   is_active boolean not null default true,
   is_deleted boolean not null default false, -- hapus sementara: baris tetap ada untuk riwayat & sinkronisasi
@@ -104,11 +105,28 @@ alter table public.stock_items add column if not exists is_deleted boolean not n
 alter table public.stock_items add column if not exists category_name varchar(40);
 alter table public.stock_items add column if not exists stock_type text not null default 'raw';
 alter table public.stock_items add column if not exists production_inputs jsonb not null default '[]'::jsonb;
-alter table public.stock_items drop constraint if exists stock_items_stock_type_check;
-alter table public.stock_items add constraint stock_items_stock_type_check check (stock_type in ('raw', 'finished'));
 -- Kemasan dipilih kasir saat checkout. Kolom sengaja nullable: baris lama diturunkan dari kategori
 -- "Kemasan" saat ditarik kasir, sehingga pilihan false yang dibuat pengguna tidak ditimpa ulang.
 alter table public.stock_items add column if not exists is_packaging boolean;
+-- Stok lama non-kemasan yang belum 'finished' adalah stok mentah: pindahkan ke raw_qty saat kolom baru dibuat.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'stock_items' and column_name = 'raw_qty'
+  ) then
+    alter table public.stock_items add column raw_qty numeric(12, 3) not null default 0;
+    update public.stock_items
+    set raw_qty = current_qty, current_qty = 0
+    where stock_type <> 'finished'
+      and not (
+        is_packaging is true
+        or lower(btrim(coalesce(category_name, ''))) = 'kemasan'
+      );
+  end if;
+end $$;
+alter table public.stock_items drop constraint if exists stock_items_stock_type_check;
+alter table public.stock_items add constraint stock_items_stock_type_check check (stock_type in ('raw', 'finished'));
 
 create table if not exists public.menu_items (
   id uuid primary key,
@@ -209,6 +227,7 @@ create table if not exists public.stock_movements (
   stock_item_id uuid not null references public.stock_items (id),
   delta_qty numeric(12, 3) not null,
   reason text not null check (reason in ('sale', 'void_restore', 'restock', 'adjustment', 'production')),
+  stock_field text not null default 'raw' check (stock_field in ('raw', 'ready')),
   note text not null default '',
   created_at timestamptz not null,
   updated_at timestamptz not null,
@@ -217,6 +236,27 @@ create table if not exists public.stock_movements (
 alter table public.stock_movements drop constraint if exists stock_movements_reason_check;
 alter table public.stock_movements add constraint stock_movements_reason_check
   check (reason in ('sale', 'void_restore', 'restock', 'adjustment', 'production'));
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'stock_movements' and column_name = 'stock_field'
+  ) then
+    alter table public.stock_movements add column stock_field text not null default 'raw';
+    update public.stock_movements m
+    set stock_field = 'ready'
+    from public.stock_items s
+    where s.id = m.stock_item_id
+      and (
+        s.stock_type = 'finished'
+        or s.is_packaging is true
+        or lower(btrim(coalesce(s.category_name, ''))) = 'kemasan'
+      );
+  end if;
+end $$;
+alter table public.stock_movements drop constraint if exists stock_movements_stock_field_check;
+alter table public.stock_movements add constraint stock_movements_stock_field_check
+  check (stock_field in ('raw', 'ready'));
 
 -- ---------- Indeks untuk pull: (store_id, server_updated_at) ----------
 create index if not exists stores_owner_server_updated_idx on public.stores (owner_user_id, server_updated_at);

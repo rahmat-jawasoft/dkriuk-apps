@@ -225,7 +225,14 @@ function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId:
     if (local.is_deleted == null) local.is_deleted = false;
     if (local.stock_type == null) local.stock_type = 'raw';
     if (local.production_inputs == null) local.production_inputs = [];
+    if (local.raw_qty == null) {
+      const legacyReady = local.is_packaging === true || local.stock_type === 'finished';
+      const currentQty = typeof local.current_qty === 'number' ? local.current_qty : 0;
+      local.raw_qty = legacyReady ? 0 : currentQty;
+      if (!legacyReady) local.current_qty = 0;
+    }
   }
+  if (table === 'stock_movements' && local.stock_field == null) local.stock_field = 'raw';
   // Menu cloud lama belum punya penanda hapus; anggap masih aktif.
   if (table === 'menu_items' && local.is_deleted == null) local.is_deleted = false;
   // IndexedDB menyaring tanggal sebagai string UTC. Samakan +00:00 dari PostgreSQL dengan ISO ...Z dari kasir.

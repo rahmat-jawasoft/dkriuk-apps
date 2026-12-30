@@ -9,8 +9,8 @@ import {
   deleteMenu,
   deleteStockItem,
   getOpenShift,
+  markStockReady,
   openShift,
-  produceStockItem,
   saveCategory,
   saveMenu,
   saveStaff,
@@ -584,6 +584,7 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     name: 'Potongan Ayam',
     unit: 'potong',
     current_qty: 20,
+    raw_qty: 5,
     min_alert_qty: 10,
     is_active: true,
     updated_at: NOW,
@@ -593,20 +594,26 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     await db.stock_items.add(ayam);
   });
 
-  it('restock +50 -> current_qty naik 50 dan ada 1 movement restock', async () => {
+  it('restock +50 -> raw_qty naik 50 dan ada 1 movement restock stok mentah', async () => {
     const updated = await adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty: 50, note: ' Belanja pagi ' });
 
-    expect(updated.current_qty).toBe(70);
-    expect((await db.stock_items.get('ayam'))?.current_qty).toBe(70);
+    expect(updated).toMatchObject({ current_qty: 20, raw_qty: 55 });
+    expect((await db.stock_items.get('ayam'))?.raw_qty).toBe(55);
     const movements = await db.stock_movements.toArray();
     expect(movements).toHaveLength(1);
-    expect(movements[0]).toMatchObject({ stock_item_id: 'ayam', delta_qty: 50, reason: 'restock', note: 'Belanja pagi' });
+    expect(movements[0]).toMatchObject({
+      stock_item_id: 'ayam',
+      delta_qty: 50,
+      reason: 'restock',
+      stock_field: 'raw',
+      note: 'Belanja pagi',
+    });
     expect(await queueRows('stock_items', 'ayam')).toHaveLength(1);
     expect(await queueRows('stock_movements', movements[0].id)).toHaveLength(1);
   });
 
   it('restock menerima pecahan (2,5 kg) dan menolak 0, negatif, atau bukan angka', async () => {
-    expect((await adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty: 2.5 })).current_qty).toBe(22.5);
+    expect((await adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty: 2.5 })).raw_qty).toBe(7.5);
     for (const addQty of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, 0.0001]) {
       await expect(adjustStock({ stockItemId: 'ayam', reason: 'restock', addQty })).rejects.toMatchObject({
         code: 'JUMLAH_TIDAK_VALID',
@@ -615,17 +622,31 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     expect(await db.stock_movements.count()).toBe(1);
   });
 
-  it('penyesuaian menambah atau mengurangi stok sesuai angka yang diinput', async () => {
+  it('penyesuaian menambah atau mengurangi stok mentah sesuai angka yang diinput', async () => {
     const turun = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: -3, note: 'Hitung ulang' });
-    expect(turun.current_qty).toBe(17);
+    expect(turun).toMatchObject({ current_qty: 20, raw_qty: 2 });
     const naik = await adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: 1.5 });
-    expect(naik.current_qty).toBe(18.5);
+    expect(naik).toMatchObject({ current_qty: 20, raw_qty: 3.5 });
 
     const movements = await db.stock_movements.orderBy('created_at').toArray();
-    expect(movements.map((m) => [m.reason, m.delta_qty]).sort()).toEqual([
-      ['adjustment', -3],
-      ['adjustment', 1.5],
+    expect(movements.map((m) => [m.reason, m.stock_field, m.delta_qty]).sort()).toEqual([
+      ['adjustment', 'raw', -3],
+      ['adjustment', 'raw', 1.5],
     ]);
+  });
+
+  it('penyesuaian bisa memilih stok siap jual tanpa mengubah stok mentah', async () => {
+    const updated = await adjustStock({
+      stockItemId: 'ayam',
+      reason: 'adjustment',
+      deltaQty: -4,
+      stockField: 'ready',
+      note: 'Sisa etalase',
+    });
+
+    expect(updated).toMatchObject({ current_qty: 16, raw_qty: 5 });
+    const movement = (await db.stock_movements.toArray())[0];
+    expect(movement).toMatchObject({ delta_qty: -4, reason: 'adjustment', stock_field: 'ready' });
   });
 
   it('penyesuaian 0 tidak mencatat apa pun; pengurangan melebihi stok dan angka tidak valid ditolak', async () => {
@@ -634,7 +655,10 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     expect(await db.sync_queue.count()).toBe(0);
 
     await expect(
-      adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: -20.5 }),
+      adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: -5.5 }),
+    ).rejects.toMatchObject({ code: 'STOK_TIDAK_CUKUP' });
+    await expect(
+      adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: -20.5, stockField: 'ready' }),
     ).rejects.toMatchObject({ code: 'STOK_TIDAK_CUKUP' });
     await expect(
       adjustStock({ stockItemId: 'ayam', reason: 'adjustment', deltaQty: Number.NaN }),
@@ -647,11 +671,11 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
   it('kategori bahan tersimpan di antrean dan tidak mengubah jumlah stok atau mutasi', async () => {
     const base = { storeId: STORE_ID, name: 'Box Besar', unit: 'pcs', minAlertQty: 3 };
     const created = await saveStockItem({ ...base, categoryName: '  Kemasan   Kertas ', initialQty: 15 });
-    expect(created.category_name).toBe('Kemasan Kertas');
+    expect(created).toMatchObject({ category_name: 'Kemasan Kertas', current_qty: 0, raw_qty: 15 });
     const edit = { ...base, stockItemId: created.id };
     expect((await saveStockItem(edit)).category_name).toBe('Kemasan Kertas');
     await saveStockItem({ ...edit, categoryName: 'Kemasan' });
-    expect((await db.stock_items.get(created.id))?.current_qty).toBe(15);
+    expect((await db.stock_items.get(created.id))?.raw_qty).toBe(15);
     expect((await queueRows('stock_items', created.id))[0].payload.category_name).toBe('Kemasan');
     expect(await db.stock_movements.count()).toBe(1);
     expect((await saveStockItem({ ...edit, categoryName: ' ' })).category_name).toBeNull();
@@ -659,20 +683,32 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
     expect((await db.stock_items.get(created.id))?.category_name).toBeNull();
   });
 
-  it('saveStockItem: bahan baru dengan stok awal mencatat movement "Stok awal"', async () => {
+  it('saveStockItem: bahan baru dengan stok awal mencatat movement "Stok awal" ke stok mentah', async () => {
     const tepung = await saveStockItem({ storeId: STORE_ID, name: ' Tepung Bumbu ', unit: 'kg', minAlertQty: 2, initialQty: 7.5 });
 
-    expect(tepung).toMatchObject({ name: 'Tepung Bumbu', unit: 'kg', current_qty: 7.5, min_alert_qty: 2, is_active: true });
+    expect(tepung).toMatchObject({
+      name: 'Tepung Bumbu',
+      unit: 'kg',
+      current_qty: 0,
+      raw_qty: 7.5,
+      min_alert_qty: 2,
+      is_active: true,
+    });
     const movements = await db.stock_movements.where('stock_item_id').equals(tepung.id).toArray();
     expect(movements).toHaveLength(1);
-    expect(movements[0]).toMatchObject({ delta_qty: 7.5, reason: 'restock', note: 'Stok awal' });
+    expect(movements[0]).toMatchObject({ delta_qty: 7.5, reason: 'restock', stock_field: 'raw', note: 'Stok awal' });
+
+    const kemasan = await saveStockItem({ storeId: STORE_ID, name: 'Plastik', unit: 'pcs', minAlertQty: 1, initialQty: 10, isPackaging: true });
+    expect(kemasan).toMatchObject({ current_qty: 10, raw_qty: 0 });
+    const kemasanMovement = await db.stock_movements.where('stock_item_id').equals(kemasan.id).toArray();
+    expect(kemasanMovement[0]).toMatchObject({ delta_qty: 10, stock_field: 'ready', note: 'Stok awal' });
 
     const kosong = await saveStockItem({ storeId: STORE_ID, name: 'Kecap', unit: 'pcs', minAlertQty: 1 });
-    expect(kosong.current_qty).toBe(0);
+    expect(kosong).toMatchObject({ current_qty: 0, raw_qty: 0 });
     expect(await db.stock_movements.where('stock_item_id').equals(kosong.id).count()).toBe(0);
   });
 
-  it('saveStockItem: mengubah nama/satuan/batas/aktif tidak mengubah jumlah stok', async () => {
+  it('saveStockItem: mengubah nama/satuan/batas/aktif tidak mengubah jumlah stok mentah maupun siap jual', async () => {
     const updated = await saveStockItem({
       storeId: STORE_ID,
       stockItemId: 'ayam',
@@ -683,7 +719,14 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
       isActive: false,
     });
 
-    expect(updated).toMatchObject({ name: 'Ayam Potong Segar', unit: 'ekor', min_alert_qty: 5, is_active: false, current_qty: 20 });
+    expect(updated).toMatchObject({
+      name: 'Ayam Potong Segar',
+      unit: 'ekor',
+      min_alert_qty: 5,
+      is_active: false,
+      current_qty: 20,
+      raw_qty: 5,
+    });
     expect(await db.stock_movements.count()).toBe(0);
   });
 
@@ -698,43 +741,20 @@ describe('stok bahan (adjustStock & saveStockItem)', () => {
   });
 });
 
-describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
+describe('stok siap jual (markStockReady)', () => {
   const NOW = '2026-12-04T03:00:00.000Z';
 
-  async function siapkanProduksi() {
+  beforeEach(async () => {
     await db.stock_items.bulkAdd([
       {
-        id: 'ayam-mentah',
+        id: 'ayam',
         store_id: STORE_ID,
-        name: 'Ayam Mentah',
-        unit: 'potong',
-        current_qty: 20,
-        min_alert_qty: 2,
-        stock_type: 'raw',
-        production_inputs: [],
-        is_active: true,
-        updated_at: NOW,
-      },
-      {
-        id: 'ayam-goreng',
-        store_id: STORE_ID,
-        name: 'Ayam Goreng',
+        name: 'Dada Ori',
         unit: 'potong',
         current_qty: 5,
+        raw_qty: 20,
         min_alert_qty: 2,
-        stock_type: 'finished',
-        production_inputs: [{ stock_item_id: 'ayam-mentah', qty: 1 }],
-        is_active: true,
-        updated_at: NOW,
-      },
-      {
-        id: 'ayam-goreng-kosong',
-        store_id: STORE_ID,
-        name: 'Ayam Goreng Tanpa Resep',
-        unit: 'potong',
-        current_qty: 0,
-        min_alert_qty: 2,
-        stock_type: 'finished',
+        stock_type: 'raw',
         production_inputs: [],
         is_active: true,
         updated_at: NOW,
@@ -745,6 +765,7 @@ describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
         name: 'Box Nasi',
         unit: 'pcs',
         current_qty: 10,
+        raw_qty: 0,
         min_alert_qty: 2,
         stock_type: 'raw',
         production_inputs: [],
@@ -753,186 +774,49 @@ describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
         updated_at: NOW,
       },
     ]);
-  }
-
-  beforeEach(siapkanProduksi);
-
-  it('saveStockItem menyimpan tipe jadi dan resep produksi, serta menolak resep tidak valid', async () => {
-    const goreng = await saveStockItem({
-      storeId: STORE_ID,
-      name: 'Ayam Goreng Baru',
-      unit: 'potong',
-      minAlertQty: 1,
-      stockType: 'finished',
-      productionInputs: [{ stock_item_id: 'ayam-mentah', qty: 1 }],
-      initialQty: 3,
-    });
-    expect(goreng).toMatchObject({
-      stock_type: 'finished',
-      production_inputs: [{ stock_item_id: 'ayam-mentah', qty: 1 }],
-    });
-
-    const dasar = { storeId: STORE_ID, name: 'Produk Lain', unit: 'pcs', minAlertQty: 1, stockType: 'finished' as const };
-    const resepSalah = [
-      [{ stock_item_id: 'ayam-mentah', qty: 0 }],
-      [{ stock_item_id: 'ayam-mentah', qty: 1 }, { stock_item_id: 'ayam-mentah', qty: 2 }],
-      [{ stock_item_id: 'box', qty: 1 }],
-      [{ stock_item_id: 'ayam-goreng', qty: 1 }],
-      [{ stock_item_id: 'tidak-ada', qty: 1 }],
-    ];
-    for (const productionInputs of resepSalah) {
-      await expect(saveStockItem({ ...dasar, productionInputs })).rejects.toMatchObject({
-        code: 'RESEP_PRODUKSI_TIDAK_VALID',
-      });
-    }
-    await expect(
-      saveStockItem({
-        storeId: STORE_ID,
-        stockItemId: 'ayam-goreng',
-        name: 'Ayam Goreng',
-        unit: 'potong',
-        minAlertQty: 2,
-        stockType: 'finished',
-        productionInputs: [{ stock_item_id: 'ayam-goreng', qty: 1 }],
-      }),
-    ).rejects.toMatchObject({ code: 'RESEP_PRODUKSI_TIDAK_VALID' });
-
-    const jadiMentah = await saveStockItem({
-      storeId: STORE_ID,
-      stockItemId: goreng.id,
-      name: goreng.name,
-      unit: goreng.unit,
-      minAlertQty: goreng.min_alert_qty,
-      stockType: 'raw',
-    });
-    expect(jadiMentah.stock_type).toBe('raw');
-    expect(jadiMentah.production_inputs).toEqual([]);
-
-    const jadiKemasan = await saveStockItem({
-      storeId: STORE_ID,
-      stockItemId: 'ayam-goreng',
-      name: 'Ayam Goreng',
-      unit: 'potong',
-      minAlertQty: 2,
-      stockType: 'finished',
-      isPackaging: true,
-    });
-    expect(jadiKemasan.stock_type).toBe('raw');
-    expect(jadiKemasan.production_inputs).toEqual([]);
   });
 
-  it('produceStockItem menambah stok jadi, mengurangi bahan mentah, mencatat mutasi produksi, dan sync', async () => {
-    const updated = await produceStockItem({ stockItemId: 'ayam-goreng', qty: 10, note: ' Batch pagi ' });
+  it('memindahkan jumlah dari stok mentah ke siap jual, mencatat dua mutasi, dan sync', async () => {
+    const updated = await markStockReady({ stockItemId: 'ayam', qty: 10, note: ' Batch pagi ' });
 
-    expect(updated.current_qty).toBe(15);
-    expect((await db.stock_items.get('ayam-mentah'))?.current_qty).toBe(10);
+    expect(updated).toMatchObject({ current_qty: 15, raw_qty: 10 });
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 15, raw_qty: 10 });
     const movements = await db.stock_movements.toArray();
     expect(movements).toHaveLength(2);
-    const hasil = movements.find((movement) => movement.stock_item_id === 'ayam-goreng')!;
-    const terpakai = movements.find((movement) => movement.stock_item_id === 'ayam-mentah')!;
-    expect(hasil).toMatchObject({ delta_qty: 10, reason: 'production', note: 'Batch pagi' });
-    expect(terpakai).toMatchObject({ delta_qty: -10, reason: 'production', note: 'Batch pagi' });
-    expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
-    expect(await queueRows('stock_items', 'ayam-mentah')).toHaveLength(1);
-    expect(await queueRows('stock_movements', hasil.id)).toHaveLength(1);
-    expect(await queueRows('stock_movements', terpakai.id)).toHaveLength(1);
+    const stokMentah = movements.find((movement) => movement.delta_qty < 0)!;
+    const siapJual = movements.find((movement) => movement.delta_qty > 0)!;
+    expect(stokMentah).toMatchObject({ delta_qty: -10, reason: 'production', stock_field: 'raw', note: 'Batch pagi' });
+    expect(siapJual).toMatchObject({ delta_qty: 10, reason: 'production', stock_field: 'ready', note: 'Batch pagi' });
+    expect(await queueRows('stock_items', 'ayam')).toHaveLength(1);
+    expect(await queueRows('stock_movements', stokMentah.id)).toHaveLength(1);
+    expect(await queueRows('stock_movements', siapJual.id)).toHaveLength(1);
   });
 
-  it('produceStockItem memakai catatan default berisi nama bahan jadi', async () => {
-    await produceStockItem({ stockItemId: 'ayam-goreng', qty: 2 });
+  it('mendukung pecahan dan memakai catatan default berisi nama bahan', async () => {
+    const updated = await markStockReady({ stockItemId: 'ayam', qty: 2.5 });
 
+    expect(updated).toMatchObject({ current_qty: 7.5, raw_qty: 17.5 });
     const movements = await db.stock_movements.toArray();
     expect(movements).toHaveLength(2);
-    expect(movements.every((movement) => movement.note === 'Produksi Ayam Goreng')).toBe(true);
+    expect(movements.every((movement) => movement.note === 'Siap jual Dada Ori')).toBe(true);
   });
 
-  it('produceStockItem menolak stok mentah kurang dan jumlah tidak valid tanpa mengubah data', async () => {
-    await expect(produceStockItem({ stockItemId: 'ayam-goreng', qty: 30 })).rejects.toMatchObject({
-      code: 'STOK_TIDAK_CUKUP',
-    });
+  it('menolak stok mentah kurang, jumlah tidak valid, kemasan, atau bahan yang tidak ada tanpa mengubah data', async () => {
+    await expect(markStockReady({ stockItemId: 'ayam', qty: 30 })).rejects.toMatchObject({ code: 'STOK_TIDAK_CUKUP' });
     for (const qty of [0, -2, Number.NaN, Number.POSITIVE_INFINITY, 0.0001]) {
-      await expect(produceStockItem({ stockItemId: 'ayam-goreng', qty })).rejects.toMatchObject({
+      await expect(markStockReady({ stockItemId: 'ayam', qty })).rejects.toMatchObject({
         code: 'JUMLAH_TIDAK_VALID',
       });
     }
-    expect((await db.stock_items.get('ayam-goreng'))?.current_qty).toBe(5);
-    expect((await db.stock_items.get('ayam-mentah'))?.current_qty).toBe(20);
+    await expect(markStockReady({ stockItemId: 'box', qty: 1 })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_BISA_SIAP_JUAL',
+    });
+    await expect(markStockReady({ stockItemId: 'tidak-ada', qty: 1 })).rejects.toMatchObject({
+      code: 'STOK_TIDAK_DITEMUKAN',
+    });
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 5, raw_qty: 20 });
     expect(await db.stock_movements.count()).toBe(0);
     expect(await db.sync_queue.count()).toBe(0);
-  });
-
-  it('produceStockItem menolak bahan mentah, bahan jadi tanpa resep, atau bahan yang tidak ada', async () => {
-    for (const stockItemId of ['ayam-mentah', 'ayam-goreng-kosong', 'tidak-ada']) {
-      await expect(produceStockItem({ stockItemId, qty: 1 })).rejects.toMatchObject({
-        code: 'PRODUKSI_TIDAK_DIDUKUNG',
-      });
-    }
-    expect(await db.stock_movements.count()).toBe(0);
-  });
-
-  it('deleteStockItem melepas bahan mentah terhapus dari resep produksi bahan jadi lain', async () => {
-    await deleteStockItem({ storeId: STORE_ID, stockItemId: 'ayam-mentah' });
-
-    const goreng = await db.stock_items.get('ayam-goreng');
-    expect(goreng?.production_inputs).toEqual([]);
-    const queue = await queueRows('stock_items', 'ayam-goreng');
-    expect(queue).toHaveLength(1);
-    expect(queue[0].payload.production_inputs).toEqual([]);
-  });
-
-  it('mengubah bahan yang sudah ada menjadi siap jual memakai stok yang sama dan melepasnya dari resep produksi bahan lain', async () => {
-    await saveStockItem({
-      storeId: STORE_ID,
-      stockItemId: 'ayam-mentah',
-      name: 'Ayam Mentah',
-      unit: 'potong',
-      minAlertQty: 2,
-      stockType: 'finished',
-    });
-
-    expect(await db.stock_items.get('ayam-mentah')).toMatchObject({ stock_type: 'finished', current_qty: 20 });
-    expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toEqual([]);
-    expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
-  });
-
-  it('mengubah bahan mentah menjadi kemasan melepasnya dari resep produksi bahan lain', async () => {
-    await saveStockItem({
-      storeId: STORE_ID,
-      stockItemId: 'ayam-mentah',
-      name: 'Ayam Mentah',
-      unit: 'potong',
-      minAlertQty: 2,
-      isPackaging: true,
-    });
-
-    expect((await db.stock_items.get('ayam-mentah'))?.is_packaging).toBe(true);
-    expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toEqual([]);
-    expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
-  });
-
-  it('bahan mentah nonaktif tetap tersimpan di resep tetapi tidak bisa diproduksi', async () => {
-    await saveStockItem({
-      storeId: STORE_ID,
-      stockItemId: 'ayam-mentah',
-      name: 'Ayam Mentah',
-      unit: 'potong',
-      minAlertQty: 2,
-      isActive: false,
-    });
-    expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toHaveLength(1);
-
-    const edited = await saveStockItem({
-      storeId: STORE_ID,
-      stockItemId: 'ayam-goreng',
-      name: 'Ayam Goreng Renyah',
-      unit: 'potong',
-      minAlertQty: 2,
-      stockType: 'finished',
-    });
-    expect(edited.production_inputs).toHaveLength(1);
-    await expect(produceStockItem({ stockItemId: 'ayam-goreng', qty: 1 })).rejects.toMatchObject({
-      code: 'RESEP_PRODUKSI_TIDAK_VALID',
-    });
   });
 });
 
