@@ -293,10 +293,11 @@ export function ExpensesPage() {
         <button
           type="button"
           onClick={() => setIsFormOpen(true)}
-          className="btn btn-primary pointer-events-auto min-h-12 rounded-full px-5 shadow-lg"
+          aria-label="Catat Belanja / Pengeluaran"
+          title="Catat Belanja / Pengeluaran"
+          className="btn btn-primary pointer-events-auto h-14 w-14 rounded-full p-0 shadow-lg"
         >
-          <Plus size={20} aria-hidden="true" />
-          Catat Belanja
+          <Plus size={24} aria-hidden="true" />
         </button>
       </div>
 

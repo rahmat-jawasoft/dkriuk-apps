@@ -1884,10 +1884,11 @@ export function InventoryPage() {
         <button
           type="button"
           onClick={() => setOpenAddSignal((count) => count + 1)}
-          className="btn btn-primary pointer-events-auto min-h-12 rounded-full px-5 shadow-lg"
+          aria-label={tab === 'menu' ? 'Tambah Menu' : 'Tambah Bahan Stok'}
+          title={tab === 'menu' ? 'Tambah Menu' : 'Tambah Bahan Stok'}
+          className="btn btn-primary pointer-events-auto h-14 w-14 rounded-full p-0 shadow-lg"
         >
-          <Plus size={20} aria-hidden="true" />
-          {tab === 'menu' ? 'Tambah Menu' : 'Tambah Bahan'}
+          <Plus size={24} aria-hidden="true" />
         </button>
       </div>
     </div>
