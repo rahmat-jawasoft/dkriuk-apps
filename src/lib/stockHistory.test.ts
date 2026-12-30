@@ -73,6 +73,23 @@ describe('riwayat stok', () => {
     expect(buildStockHistory([], 20)).toEqual([]);
   });
 
+  it('menyaring riwayat sesuai rentang tanggal tanpa mengubah sisa stok', () => {
+    const movements = [
+      movement('m1', 10, '2026-12-27T01:00:00.000Z', 'restock', 'Stok awal'),
+      movement('m2', -2, '2026-12-28T01:00:00.000Z', 'sale', 'AG-1'),
+    ];
+    const range = {
+      start: new Date(2026, 11, 28, 0, 0, 0, 0),
+      end: new Date(2026, 11, 28, 23, 59, 59, 999),
+    };
+
+    const rows = buildStockHistory(movements, 8, 0, range);
+
+    expect(rows.map((row) => row.movement.id)).toEqual(['m2']);
+    expect(rows.map((row) => row.balanceAfter)).toEqual([8]);
+    expect(buildStockHistory(movements, 8, 0, 'all').map((row) => row.movement.id)).toEqual(['m2', 'm1']);
+  });
+
   it('memberi label produksi sesuai arah mutasi', () => {
     expect(stockMovementLabel({ reason: 'production', delta_qty: 10 })).toBe('Ditandai siap jual');
     expect(stockMovementLabel({ reason: 'production', delta_qty: -10 })).toBe('Dipakai untuk siap jual');

@@ -19,8 +19,26 @@ import {
 } from '../db/actions';
 import { db } from '../db/dexie';
 import { roundQty } from '../lib/calculations';
-import { formatQty, formatRupiah, formatTanggal, parseQty, parseSignedQty, qtyToInput } from '../lib/format';
-import { buildStockHistory, stockMovementLabel, stockMovementNoteText } from '../lib/stockHistory';
+import {
+  formatQty,
+  formatRupiah,
+  formatTanggal,
+  formatTanggalSaja,
+  getCustomRange,
+  getReportRange,
+  parseDateInput,
+  parseQty,
+  parseSignedQty,
+  qtyToInput,
+  toDateInput,
+  type ReportRangePreset,
+} from '../lib/format';
+import {
+  buildStockHistory,
+  stockMovementLabel,
+  stockMovementNoteText,
+  type StockHistoryRange,
+} from '../lib/stockHistory';
 import {
   DEFAULT_STOCK_CATEGORIES,
   groupStockItems,
@@ -93,6 +111,17 @@ const NO_STOCK: StockItem[] = [];
 const NO_MOVEMENTS: StockMovement[] = [];
 const STOCK_UNITS = ['potong', 'ekor', 'kg', 'gram', 'pcs'];
 const HISTORY_PAGE_SIZE = 20;
+
+type StockHistoryRangeKey = ReportRangePreset | 'all' | 'custom';
+
+const STOCK_HISTORY_RANGE_PILLS: { key: StockHistoryRangeKey; label: string }[] = [
+  { key: 'today', label: 'Hari Ini' },
+  { key: 'yesterday', label: 'Kemarin' },
+  { key: 'last7', label: '7 Hari' },
+  { key: 'month', label: 'Bulan Ini' },
+  { key: 'custom', label: 'Pilih' },
+  { key: 'all', label: 'Semua' },
+];
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
@@ -1385,57 +1414,161 @@ interface StockHistoryListProps {
   movements: readonly StockMovement[];
   stock: StockItem;
   pageSize?: number;
+  /** Tanggal acuan untuk filter "Hari Ini" dan preset lain (default: sekarang). */
+  now?: Date;
+}
+
+function stockHistoryRangeLabel(range: StockHistoryRange | null): string {
+  if (range === null) return 'Pilih tanggal dulu';
+  if (range === 'all') return 'Semua Tanggal';
+  const from = formatTanggalSaja(range.start);
+  const to = formatTanggalSaja(range.end);
+  return from === to ? from : `${from} – ${to}`;
 }
 
 /** Daftar mutasi stok satu bahan: penambahan/pengurangan, keterangan, waktu, dan sisa stok. */
-export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZE }: StockHistoryListProps) {
+export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZE, now = new Date() }: StockHistoryListProps) {
+  const fromFieldId = useId();
+  const toFieldId = useId();
+  const today = toDateInput(now);
+  const [rangeKey, setRangeKey] = useState<StockHistoryRangeKey>('today');
+  const [fromText, setFromText] = useState(today);
+  const [toText, setToText] = useState(today);
   const [visibleCount, setVisibleCount] = useState(pageSize);
-  const entries = buildStockHistory(movements, stock.current_qty, stock.raw_qty ?? 0);
 
-  if (entries.length === 0) {
-    return (
-      <p className="mt-3 rounded-xl border border-line bg-surface-muted p-4 text-center text-sm text-muted">
-        Belum ada riwayat penambahan atau pengurangan stok untuk bahan ini.
-      </p>
-    );
+  let range: StockHistoryRange | null;
+  if (rangeKey === 'all') range = 'all';
+  else if (rangeKey === 'custom') {
+    const from = parseDateInput(fromText);
+    const to = parseDateInput(toText);
+    range = from && to ? getCustomRange(from, to) : null;
+  } else range = getReportRange(rangeKey, now);
+
+  const rangeLabel = stockHistoryRangeLabel(range);
+  const entries =
+    range === null ? [] : buildStockHistory(movements, stock.current_qty, stock.raw_qty ?? 0, range);
+
+  function selectRange(key: StockHistoryRangeKey) {
+    setRangeKey(key);
+    setVisibleCount(pageSize);
+  }
+
+  let emptyMessage = `Tidak ada riwayat stok pada ${rangeLabel}.`;
+  if (movements.length === 0) {
+    emptyMessage = 'Belum ada riwayat penambahan atau pengurangan stok untuk bahan ini.';
+  } else if (range === null) {
+    emptyMessage = 'Pilih tanggal dulu untuk melihat riwayat stok.';
   }
 
   const visibleEntries = entries.slice(0, visibleCount);
   return (
     <>
-      <ul className="mt-3 space-y-2">
-        {visibleEntries.map(({ movement, balanceAfter, field }) => {
-          const isIncrease = movement.delta_qty > 0;
-          const note = stockMovementNoteText(movement);
-          const fieldLabel = stock.is_packaging === true ? 'Stok' : field === 'raw' ? 'Stok Mentah' : 'Siap Jual';
-          return (
-            <li key={movement.id} className="rounded-xl border border-line p-3">
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="min-w-0 font-semibold break-words">{stockMovementLabel(movement)}</p>
-                <p className={`shrink-0 font-bold tabular-nums ${isIncrease ? 'text-success' : 'text-danger'}`}>
-                  {isIncrease ? '+' : '−'}
-                  {formatQty(Math.abs(movement.delta_qty))} {stock.unit}
-                </p>
+      {movements.length > 0 && (
+        <div className="mt-3">
+          <div
+            role="radiogroup"
+            aria-label="Rentang tanggal riwayat stok"
+            className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 pb-1"
+          >
+            {STOCK_HISTORY_RANGE_PILLS.map(({ key, label }) => {
+              const isSelected = key === rangeKey;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => selectRange(key)}
+                  className={`chip ${isSelected ? 'chip-active' : ''}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {rangeKey === 'custom' && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor={fromFieldId} className={LABEL}>
+                  Dari Tanggal
+                </label>
+                <input
+                  id={fromFieldId}
+                  type="date"
+                  value={fromText}
+                  max={today}
+                  onChange={(event) => {
+                    setFromText(event.target.value);
+                    setVisibleCount(pageSize);
+                  }}
+                  className={`mt-1 ${FIELD}`}
+                />
               </div>
-              {note !== '' && <p className="mt-1 text-sm break-words text-ink-muted">{note}</p>}
-              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted">
-                <span>{formatTanggal(movement.created_at)}</span>
-                <span className="tabular-nums">
-                  Sisa {fieldLabel} {formatQty(balanceAfter)} {stock.unit}
-                </span>
+              <div>
+                <label htmlFor={toFieldId} className={LABEL}>
+                  Sampai Tanggal
+                </label>
+                <input
+                  id={toFieldId}
+                  type="date"
+                  value={toText}
+                  max={today}
+                  onChange={(event) => {
+                    setToText(event.target.value);
+                    setVisibleCount(pageSize);
+                  }}
+                  className={`mt-1 ${FIELD}`}
+                />
               </div>
-            </li>
-          );
-        })}
-      </ul>
-      {entries.length > visibleCount && (
-        <button
-          type="button"
-          onClick={() => setVisibleCount((count) => count + pageSize)}
-          className={`mt-3 w-full ${SECONDARY_BUTTON}`}
-        >
-          Tampilkan {Math.min(pageSize, entries.length - visibleCount)} Lagi
-        </button>
+            </div>
+          )}
+          <p className="mt-3 text-sm font-semibold text-muted" aria-live="polite">
+            {rangeLabel}
+          </p>
+        </div>
+      )}
+
+      {entries.length === 0 ? (
+        <p className="mt-3 rounded-xl border border-line bg-surface-muted p-4 text-center text-sm text-muted">
+          {emptyMessage}
+        </p>
+      ) : (
+        <>
+          <ul className="mt-3 space-y-2">
+            {visibleEntries.map(({ movement, balanceAfter, field }) => {
+              const isIncrease = movement.delta_qty > 0;
+              const note = stockMovementNoteText(movement);
+              const fieldLabel = stock.is_packaging === true ? 'Stok' : field === 'raw' ? 'Stok Mentah' : 'Siap Jual';
+              return (
+                <li key={movement.id} className="rounded-xl border border-line p-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 font-semibold break-words">{stockMovementLabel(movement)}</p>
+                    <p className={`shrink-0 font-bold tabular-nums ${isIncrease ? 'text-success' : 'text-danger'}`}>
+                      {isIncrease ? '+' : '−'}
+                      {formatQty(Math.abs(movement.delta_qty))} {stock.unit}
+                    </p>
+                  </div>
+                  {note !== '' && <p className="mt-1 text-sm break-words text-ink-muted">{note}</p>}
+                  <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted">
+                    <span>{formatTanggal(movement.created_at)}</span>
+                    <span className="tabular-nums">
+                      Sisa {fieldLabel} {formatQty(balanceAfter)} {stock.unit}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {entries.length > visibleCount && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((count) => count + pageSize)}
+              className={`mt-3 w-full ${SECONDARY_BUTTON}`}
+            >
+              Tampilkan {Math.min(pageSize, entries.length - visibleCount)} Lagi
+            </button>
+          )}
+        </>
       )}
     </>
   );
@@ -1453,8 +1586,8 @@ export function StockHistorySheet({ stock, onClose }: { stock: StockItem; onClos
       title={`Riwayat Stok: ${stock.name}`}
       description={
         stock.is_packaging === true
-          ? `Stok sekarang ${formatQty(stock.current_qty)} ${stock.unit}. Semua penambahan dan pengurangan tercatat di sini.`
-          : `Stok mentah ${formatQty(stock.raw_qty ?? 0)} ${stock.unit} • Siap jual ${formatQty(stock.current_qty)} ${stock.unit}. Semua penambahan dan pengurangan tercatat di sini.`
+          ? `Stok sekarang ${formatQty(stock.current_qty)} ${stock.unit}. Riwayat hari ini tampil otomatis; pilih filter tanggal untuk melihat hari sebelumnya.`
+          : `Stok mentah ${formatQty(stock.raw_qty ?? 0)} ${stock.unit} • Siap jual ${formatQty(stock.current_qty)} ${stock.unit}. Riwayat hari ini tampil otomatis; pilih filter tanggal untuk melihat hari sebelumnya.`
       }
       onClose={onClose}
     >

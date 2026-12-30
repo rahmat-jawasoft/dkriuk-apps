@@ -1,6 +1,10 @@
 import type { StockMovement, StockQtyField } from '../types/models';
+import type { DateRange } from './format';
 
 export type StockMovementReason = StockMovement['reason'];
+
+/** Rentang tanggal riwayat stok; 'all' menampilkan seluruh riwayat. */
+export type StockHistoryRange = DateRange | 'all';
 
 /** Nama alasan mutasi stok yang tampil di riwayat. */
 export const STOCK_MOVEMENT_LABELS: Record<StockMovementReason, string> = {
@@ -51,11 +55,13 @@ function movementField(movement: Pick<StockMovement, 'stock_field'>): StockQtyFi
  * Menyusun riwayat mutasi suatu bahan dari yang terbaru, lengkap dengan sisa stok setelah tiap mutasi.
  * Stok mentah (`rawQty`) dan stok siap jual (`currentQty`) dihitung terpisah. Saldo awal dihitung dari
  * stok sekarang dikurangi jumlah delta pada kolomnya, jadi data lama tanpa catatan stok awal tetap benar.
+ * Sisa stok selalu dihitung dari seluruh mutasi, lalu daftar disaring sesuai rentang tanggal yang diminta.
  */
 export function buildStockHistory(
   movements: readonly StockMovement[],
   currentQty: number,
   rawQty = 0,
+  range: StockHistoryRange = 'all',
 ): StockHistoryEntry[] {
   const oldestFirst = [...movements].sort(compareOldestFirst);
   const totalReadyDelta = oldestFirst
@@ -72,5 +78,12 @@ export function buildStockHistory(
     else rawBalance = roundQty(rawBalance + movement.delta_qty);
     return { movement, balanceAfter: field === 'ready' ? readyBalance : rawBalance, field };
   });
-  return entries.reverse();
+  const newestFirst = entries.reverse();
+  if (range === 'all') return newestFirst;
+  const start = range.start.getTime();
+  const end = range.end.getTime();
+  return newestFirst.filter(({ movement }) => {
+    const time = new Date(movement.created_at).getTime();
+    return time >= start && time <= end;
+  });
 }

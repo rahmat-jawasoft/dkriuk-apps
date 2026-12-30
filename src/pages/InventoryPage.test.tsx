@@ -161,9 +161,10 @@ describe('riwayat stok di halaman Stok', () => {
   it('menampilkan penambahan dan pengurangan stok dari yang terbaru beserta sisa stok', () => {
     const html = renderToStaticMarkup(
       <StockHistoryList
+        now={new Date('2026-12-27T12:00:00+07:00')}
         stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 9 })}
         movements={[
-          mutasi('m1', 10, 'restock', 'Stok awal', '2026-12-26T01:00:00.000Z'),
+          mutasi('m1', 10, 'restock', 'Stok awal', '2026-12-27T00:00:00.000Z'),
           mutasi('m2', -2, 'sale', 'AG-261227-001', '2026-12-27T01:00:00.000Z'),
           mutasi('m3', 1, 'void_restore', 'AG-261227-001', '2026-12-27T02:00:00.000Z'),
         ]}
@@ -185,9 +186,10 @@ describe('riwayat stok di halaman Stok', () => {
   it('menghitung sisa stok mentah dan siap jual secara terpisah', () => {
     const html = renderToStaticMarkup(
       <StockHistoryList
+        now={new Date('2026-12-27T12:00:00+07:00')}
         stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 8, raw_qty: 15 })}
         movements={[
-          mutasi('m1', 10, 'restock', 'Stok awal', '2026-12-26T01:00:00.000Z', 'raw'),
+          mutasi('m1', 10, 'restock', 'Stok awal', '2026-12-27T00:00:00.000Z', 'raw'),
           mutasi('m2', 10, 'production', 'Batch pagi', '2026-12-27T01:00:00.000Z', 'ready'),
           mutasi('m3', -2, 'sale', 'AG-261227-001', '2026-12-27T02:00:00.000Z', 'ready'),
         ]}
@@ -209,16 +211,58 @@ describe('riwayat stok di halaman Stok', () => {
 
   it('membatasi jumlah riwayat yang tampil dan menyediakan tombol tampilkan lagi', () => {
     const movements = Array.from({ length: 3 }, (_, index) =>
-      mutasi(`m${index}`, 1, 'restock', `Restock ${index}`, `2026-12-2${index + 1}T01:00:00.000Z`, 'raw'),
+      mutasi(`m${index}`, 1, 'restock', `Restock ${index}`, `2026-12-23T0${index + 1}:00:00.000Z`, 'raw'),
     );
     const html = renderToStaticMarkup(
-      <StockHistoryList stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 3 })} movements={movements} pageSize={2} />,
+      <StockHistoryList
+        now={new Date('2026-12-23T12:00:00+07:00')}
+        stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 3 })}
+        movements={movements}
+        pageSize={2}
+      />,
     );
 
     expect(html).toContain('Restock 2');
     expect(html).toContain('Restock 1');
     expect(html).not.toContain('Restock 0');
     expect(html).toContain('Tampilkan 1 Lagi');
+  });
+
+  it('hanya menampilkan riwayat hari ini secara default dan menyediakan filter tanggal lain', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList
+        now={new Date('2026-12-30T12:00:00+07:00')}
+        stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 8 })}
+        movements={[
+          mutasi('lama', 10, 'restock', 'Restock lama', '2026-12-28T01:00:00.000Z'),
+          mutasi('hari-ini', -2, 'sale', 'AG-261230-001', '2026-12-30T01:00:00.000Z'),
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Pesanan AG-261230-001');
+    expect(html).not.toContain('Restock lama');
+    expect(html).toContain('Sisa Siap Jual 8 potong');
+    expect(html).toContain('Hari Ini');
+    expect(html).toContain('Kemarin');
+    expect(html).toContain('7 Hari');
+    expect(html).toContain('Bulan Ini');
+    expect(html).toContain('Pilih');
+    expect(html).toContain('Semua');
+    expect(html).toContain('30 Des 2026');
+  });
+
+  it('menampilkan pesan kosong bila tidak ada riwayat pada hari berjalan', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList
+        now={new Date('2026-12-30T12:00:00+07:00')}
+        stock={stok('ayam', 'Potongan Ayam', false, { current_qty: 10 })}
+        movements={[mutasi('lama', 10, 'restock', 'Restock lama', '2026-12-28T01:00:00.000Z')]}
+      />,
+    );
+
+    expect(html).toContain('Tidak ada riwayat stok pada 30 Des 2026.');
+    expect(html).not.toContain('Restock lama');
   });
 });
 
@@ -276,6 +320,7 @@ describe('stok siap jual di halaman Stok', () => {
   it('StockHistoryList membedakan stok mentah yang ditandai siap jual dan hasilnya', () => {
     const html = renderToStaticMarkup(
       <StockHistoryList
+        now={new Date('2026-12-28T12:00:00+07:00')}
         stock={stok('dada', 'Dada Ori', false, { current_qty: 15, raw_qty: 10 })}
         movements={[
           {
