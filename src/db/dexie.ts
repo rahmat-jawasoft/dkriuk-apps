@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { roundQty } from '../lib/calculations';
 import { normalizeStockCategory } from '../lib/stockCategories';
 import type {
   Category,
@@ -111,6 +112,71 @@ export class AppDatabase extends Dexie {
           movement.stock_field = legacyReadyIds.has(movement.stock_item_id) ? 'ready' : 'raw';
         }
       });
+    });
+    this.version(11).stores({}).upgrade(async (tx) => {
+      const stocks = await tx.table<StockItem, string>('stock_items').toArray();
+      // Semua stok ayam yang masih berstatus siap jual dipindahkan menjadi stok mentah.
+      // Kemasan tidak ikut dipindahkan karena memakai current_qty sebagai stok kemasan.
+      const chickenReady = stocks.filter(
+        (stock) =>
+          stock.is_packaging !== true &&
+          stock.is_deleted !== true &&
+          stock.name.toLocaleLowerCase('id').includes('ayam') &&
+          stock.current_qty > 0,
+      );
+      const stockTable = tx.table<StockItem, string>('stock_items');
+      const movementTable = tx.table<StockMovement, string>('stock_movements');
+      const queueTable = tx.table<SyncQueueItem, number>('sync_queue');
+
+      async function enqueueInUpgrade(tableName: 'stock_items' | 'stock_movements', record: { id: string }) {
+        await queueTable.where('[table_name+record_id]').equals([tableName, record.id]).delete();
+        await queueTable.add({
+          table_name: tableName,
+          record_id: record.id,
+          payload: { ...record },
+          created_at: new Date().toISOString(),
+          retry_count: 0,
+          last_error: null,
+        });
+      }
+
+      for (const stock of chickenReady) {
+        const now = new Date().toISOString();
+        const movedQty = roundQty(stock.current_qty);
+        const updated: StockItem = {
+          ...stock,
+          current_qty: 0,
+          raw_qty: roundQty((stock.raw_qty ?? 0) + movedQty),
+          updated_at: now,
+        };
+        const readyMovement: StockMovement = {
+          id: crypto.randomUUID(),
+          store_id: stock.store_id,
+          stock_item_id: stock.id,
+          delta_qty: -movedQty,
+          reason: 'adjustment',
+          stock_field: 'ready',
+          note: 'Dipindahkan ke stok mentah',
+          created_at: now,
+          updated_at: now,
+        };
+        const rawMovement: StockMovement = {
+          id: crypto.randomUUID(),
+          store_id: stock.store_id,
+          stock_item_id: stock.id,
+          delta_qty: movedQty,
+          reason: 'adjustment',
+          stock_field: 'raw',
+          note: 'Dipindahkan ke stok mentah',
+          created_at: now,
+          updated_at: now,
+        };
+        await stockTable.put(updated);
+        await enqueueInUpgrade('stock_items', updated);
+        await movementTable.bulkAdd([readyMovement, rawMovement]);
+        await enqueueInUpgrade('stock_movements', readyMovement);
+        await enqueueInUpgrade('stock_movements', rawMovement);
+      }
     });
   }
 }

@@ -185,11 +185,112 @@ describe('upgrade stok mentah dan siap jual', () => {
     await db.open();
 
     expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 0, raw_qty: 20 });
-    expect(await db.stock_items.get('goreng')).toMatchObject({ current_qty: 5, raw_qty: 0 });
+    expect(await db.stock_items.get('goreng')).toMatchObject({ current_qty: 0, raw_qty: 5 });
     expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0, is_packaging: true });
     expect((await db.stock_movements.get('m-ayam'))?.stock_field).toBe('raw');
     expect((await db.stock_movements.get('m-goreng'))?.stock_field).toBe('ready');
     expect((await db.stock_movements.get('m-box'))?.stock_field).toBe('ready');
+  });
+});
+
+describe('upgrade stok ayam siap jual menjadi stok mentah', () => {
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  it('memindahkan seluruh stok ayam siap jual ke raw_qty, mencatat mutasi, dan mengantrekan sync', async () => {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(10).stores({
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+      sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
+    });
+    await lama.open();
+    await lama.table('stock_items').bulkAdd([
+      {
+        id: 'ayam',
+        store_id: 'toko-1',
+        name: 'Potongan Ayam',
+        unit: 'potong',
+        current_qty: 20,
+        raw_qty: 30,
+        min_alert_qty: 5,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+      {
+        id: 'ayam-terhapus',
+        store_id: 'toko-1',
+        name: 'Ayam Terhapus',
+        unit: 'potong',
+        current_qty: 5,
+        raw_qty: 0,
+        min_alert_qty: 5,
+        is_packaging: false,
+        is_active: false,
+        is_deleted: true,
+        updated_at: NOW,
+      },
+      {
+        id: 'box',
+        store_id: 'toko-1',
+        name: 'Box Ayam',
+        unit: 'pcs',
+        current_qty: 10,
+        raw_qty: 0,
+        min_alert_qty: 2,
+        is_packaging: true,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+      {
+        id: 'tepung',
+        store_id: 'toko-1',
+        name: 'Tepung Bumbu',
+        unit: 'kg',
+        current_qty: 4,
+        raw_qty: 1,
+        min_alert_qty: 1,
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.close();
+
+    await db.open();
+
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 0, raw_qty: 50 });
+    expect((await db.stock_items.get('ayam'))?.updated_at).not.toBe(NOW);
+    expect(await db.stock_items.get('ayam-terhapus')).toMatchObject({ current_qty: 5, raw_qty: 0 });
+    expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0 });
+    expect(await db.stock_items.get('tepung')).toMatchObject({ current_qty: 4, raw_qty: 1 });
+
+    const movements = await db.stock_movements.where('stock_item_id').equals('ayam').toArray();
+    expect(movements).toHaveLength(2);
+    expect(movements.find((row) => row.stock_field === 'ready')).toMatchObject({
+      delta_qty: -20,
+      reason: 'adjustment',
+      note: 'Dipindahkan ke stok mentah',
+    });
+    expect(movements.find((row) => row.stock_field === 'raw')).toMatchObject({
+      delta_qty: 20,
+      reason: 'adjustment',
+      note: 'Dipindahkan ke stok mentah',
+    });
+    const queue = await db.sync_queue.toArray();
+    expect(queue.filter((item) => item.table_name === 'stock_items').map((item) => item.record_id)).toEqual(['ayam']);
+    expect(queue.filter((item) => item.table_name === 'stock_movements')).toHaveLength(2);
+
+    await db.close();
+    await db.open();
+    expect(await db.stock_movements.where('stock_item_id').equals('ayam').count()).toBe(2);
   });
 });
 
