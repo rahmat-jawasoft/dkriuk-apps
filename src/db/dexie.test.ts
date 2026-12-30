@@ -294,6 +294,99 @@ describe('upgrade stok ayam siap jual menjadi stok mentah', () => {
   });
 });
 
+describe('upgrade stok ayam berdasarkan kategori', () => {
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  it('memindahkan potongan ayam di kategori Ayam Hot/Ayam Ori yang terlewat di versi 11', async () => {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(11).stores({
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+      sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
+    });
+    await lama.open();
+    await lama.table('stock_items').bulkAdd([
+      {
+        id: 'dada',
+        store_id: 'toko-1',
+        name: 'Dada',
+        category_name: 'Ayam Hot',
+        unit: 'potong',
+        current_qty: 12,
+        raw_qty: 3,
+        min_alert_qty: 5,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+      {
+        id: 'paha',
+        store_id: 'toko-1',
+        name: 'Paha Atas',
+        category_name: 'Ayam Ori',
+        unit: 'potong',
+        current_qty: 4,
+        raw_qty: 0,
+        min_alert_qty: 5,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+      {
+        id: 'box',
+        store_id: 'toko-1',
+        name: 'Box Nasi',
+        category_name: 'Kemasan',
+        unit: 'pcs',
+        current_qty: 10,
+        raw_qty: 0,
+        min_alert_qty: 2,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: true,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+      {
+        id: 'saus',
+        store_id: 'toko-1',
+        name: 'Saus Sambal',
+        category_name: 'Pelengkap',
+        unit: 'pcs',
+        current_qty: 6,
+        raw_qty: 0,
+        min_alert_qty: 2,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.close();
+
+    await db.open();
+
+    expect(await db.stock_items.get('dada')).toMatchObject({ current_qty: 0, raw_qty: 15 });
+    expect(await db.stock_items.get('paha')).toMatchObject({ current_qty: 0, raw_qty: 4 });
+    expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0 });
+    expect(await db.stock_items.get('saus')).toMatchObject({ current_qty: 6, raw_qty: 0 });
+    expect(await db.stock_movements.where('stock_item_id').equals('dada').count()).toBe(2);
+    expect(await db.stock_movements.where('stock_item_id').equals('paha').count()).toBe(2);
+    expect(await db.stock_movements.where('stock_item_id').equals('saus').count()).toBe(0);
+  });
+});
+
 describe('upgrade penanda hapus menu', () => {
   beforeEach(async () => {
     await db.delete();

@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie';
+import Dexie, { type Table, type Transaction } from 'dexie';
 import { roundQty } from '../lib/calculations';
 import { normalizeStockCategory } from '../lib/stockCategories';
 import type {
@@ -19,6 +19,79 @@ import type {
 export interface PullCursor {
   timestamp: string; // Keep server precision, including microseconds.
   id: string;
+}
+
+/** Stok ayam bisa bernama potongan (Dada, Paha) dengan kategori Ayam Hot/Ayam Ori. */
+function isChickenStock(stock: Pick<StockItem, 'name' | 'category_name'>): boolean {
+  const name = stock.name.toLocaleLowerCase('id');
+  const category = normalizeStockCategory(stock.category_name)?.toLocaleLowerCase('id') ?? '';
+  return name.includes('ayam') || category.includes('ayam');
+}
+
+/** Pindahkan semua stok ayam siap jual ke stok mentah, catat mutasi, dan antrekan sync. */
+async function moveChickenReadyToRaw(tx: Transaction): Promise<void> {
+  const stocks = await tx.table<StockItem, string>('stock_items').toArray();
+  // Kemasan tidak ikut dipindahkan karena memakai current_qty sebagai stok kemasan.
+  const chickenReady = stocks.filter(
+    (stock) =>
+      stock.is_packaging !== true &&
+      stock.is_deleted !== true &&
+      isChickenStock(stock) &&
+      stock.current_qty > 0,
+  );
+  const stockTable = tx.table<StockItem, string>('stock_items');
+  const movementTable = tx.table<StockMovement, string>('stock_movements');
+  const queueTable = tx.table<SyncQueueItem, number>('sync_queue');
+
+  async function enqueueInUpgrade(tableName: 'stock_items' | 'stock_movements', record: { id: string }) {
+    await queueTable.where('[table_name+record_id]').equals([tableName, record.id]).delete();
+    await queueTable.add({
+      table_name: tableName,
+      record_id: record.id,
+      payload: { ...record },
+      created_at: new Date().toISOString(),
+      retry_count: 0,
+      last_error: null,
+    });
+  }
+
+  for (const stock of chickenReady) {
+    const now = new Date().toISOString();
+    const movedQty = roundQty(stock.current_qty);
+    const updated: StockItem = {
+      ...stock,
+      current_qty: 0,
+      raw_qty: roundQty((stock.raw_qty ?? 0) + movedQty),
+      updated_at: now,
+    };
+    const readyMovement: StockMovement = {
+      id: crypto.randomUUID(),
+      store_id: stock.store_id,
+      stock_item_id: stock.id,
+      delta_qty: -movedQty,
+      reason: 'adjustment',
+      stock_field: 'ready',
+      note: 'Dipindahkan ke stok mentah',
+      created_at: now,
+      updated_at: now,
+    };
+    const rawMovement: StockMovement = {
+      id: crypto.randomUUID(),
+      store_id: stock.store_id,
+      stock_item_id: stock.id,
+      delta_qty: movedQty,
+      reason: 'adjustment',
+      stock_field: 'raw',
+      note: 'Dipindahkan ke stok mentah',
+      created_at: now,
+      updated_at: now,
+    };
+    await stockTable.put(updated);
+    await enqueueInUpgrade('stock_items', updated);
+    await movementTable.bulkAdd([readyMovement, rawMovement]);
+    await enqueueInUpgrade('stock_movements', readyMovement);
+    await enqueueInUpgrade('stock_movements', rawMovement);
+  }
 }
 
 export class AppDatabase extends Dexie {
@@ -113,71 +186,10 @@ export class AppDatabase extends Dexie {
         }
       });
     });
-    this.version(11).stores({}).upgrade(async (tx) => {
-      const stocks = await tx.table<StockItem, string>('stock_items').toArray();
-      // Semua stok ayam yang masih berstatus siap jual dipindahkan menjadi stok mentah.
-      // Kemasan tidak ikut dipindahkan karena memakai current_qty sebagai stok kemasan.
-      const chickenReady = stocks.filter(
-        (stock) =>
-          stock.is_packaging !== true &&
-          stock.is_deleted !== true &&
-          stock.name.toLocaleLowerCase('id').includes('ayam') &&
-          stock.current_qty > 0,
-      );
-      const stockTable = tx.table<StockItem, string>('stock_items');
-      const movementTable = tx.table<StockMovement, string>('stock_movements');
-      const queueTable = tx.table<SyncQueueItem, number>('sync_queue');
-
-      async function enqueueInUpgrade(tableName: 'stock_items' | 'stock_movements', record: { id: string }) {
-        await queueTable.where('[table_name+record_id]').equals([tableName, record.id]).delete();
-        await queueTable.add({
-          table_name: tableName,
-          record_id: record.id,
-          payload: { ...record },
-          created_at: new Date().toISOString(),
-          retry_count: 0,
-          last_error: null,
-        });
-      }
-
-      for (const stock of chickenReady) {
-        const now = new Date().toISOString();
-        const movedQty = roundQty(stock.current_qty);
-        const updated: StockItem = {
-          ...stock,
-          current_qty: 0,
-          raw_qty: roundQty((stock.raw_qty ?? 0) + movedQty),
-          updated_at: now,
-        };
-        const readyMovement: StockMovement = {
-          id: crypto.randomUUID(),
-          store_id: stock.store_id,
-          stock_item_id: stock.id,
-          delta_qty: -movedQty,
-          reason: 'adjustment',
-          stock_field: 'ready',
-          note: 'Dipindahkan ke stok mentah',
-          created_at: now,
-          updated_at: now,
-        };
-        const rawMovement: StockMovement = {
-          id: crypto.randomUUID(),
-          store_id: stock.store_id,
-          stock_item_id: stock.id,
-          delta_qty: movedQty,
-          reason: 'adjustment',
-          stock_field: 'raw',
-          note: 'Dipindahkan ke stok mentah',
-          created_at: now,
-          updated_at: now,
-        };
-        await stockTable.put(updated);
-        await enqueueInUpgrade('stock_items', updated);
-        await movementTable.bulkAdd([readyMovement, rawMovement]);
-        await enqueueInUpgrade('stock_movements', readyMovement);
-        await enqueueInUpgrade('stock_movements', rawMovement);
-      }
-    });
+    this.version(11).stores({}).upgrade(moveChickenReadyToRaw);
+    // Versi 11 hanya mengenali nama yang mengandung "ayam"; potongan seperti Dada di kategori
+    // Ayam Hot/Ayam Ori ikut dipindahkan di versi 12.
+    this.version(12).stores({}).upgrade(moveChickenReadyToRaw);
   }
 }
 
