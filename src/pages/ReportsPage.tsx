@@ -51,9 +51,8 @@ const RANGE_PILLS: { key: RangeKey; label: string }[] = [
   { key: 'month', label: 'Bulan Ini' },
   { key: 'custom', label: 'Pilih' },
 ];
-const SECONDARY_BUTTON = 'min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
-const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
+const SECONDARY_BUTTON = 'btn btn-secondary';
+const FIELD = 'field';
 
 const VOID_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   ALASAN_KOSONG: 'Isi dulu alasan dibatalkan.',
@@ -100,24 +99,24 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
       onClose={onClose}
     >
       <form noValidate onSubmit={handleSubmit}>
-        <div className="mt-3 rounded-xl border border-stone-200 bg-stone-100 p-3">
+        <div className="mt-3 rounded-xl border border-line bg-surface-muted p-3">
           <div className="flex items-baseline justify-between gap-3">
             <p className="font-semibold tabular-nums">{order.order_number}</p>
             <p className="text-xl font-bold tabular-nums">{formatRupiah(order.total_revenue)}</p>
           </div>
-          <p className="mt-1 text-sm text-stone-600">
+          <p className="mt-1 text-sm text-muted">
             {formatTanggal(order.created_at)} • {PAYMENT_METHOD_LABELS[order.payment_method]}
           </p>
-          <p className="mt-1 text-sm break-words text-stone-600">{describeItems(order)}</p>
+          <p className="mt-1 text-sm break-words text-muted">{describeItems(order)}</p>
         </div>
 
         {isShiftClosed && (
-          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <p className="alert alert-warning mt-3 p-3">
             Pesanan ini dari kasir yang sudah ditutup. Catatan uang laci saat tutup kasir itu <strong>tidak diubah otomatis</strong>.
           </p>
         )}
         {!isShiftClosed && order.payment_method === 'cash' && (
-          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <p className="alert alert-warning mt-3 p-3">
             Kembalikan uang <strong className="tabular-nums">{formatRupiah(order.total_revenue)}</strong> ke pembeli. Uang Tunai
             Seharusnya di laci ikut berkurang.
           </p>
@@ -138,7 +137,7 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
         />
 
         {error !== '' && (
-          <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          <p role="alert" className="alert alert-danger mt-3">
             {error}
           </p>
         )}
@@ -151,7 +150,7 @@ function VoidOrderSheet({ order, onClose }: VoidOrderSheetProps) {
           <button
             type="submit"
             disabled={isBusy || reason.trim() === ''}
-            className="min-h-11 rounded-xl bg-red-600 px-2 font-semibold whitespace-nowrap text-white hover:bg-red-700 disabled:opacity-50"
+            className="btn btn-danger px-2 whitespace-nowrap"
           >
             {isBusy ? 'Membatalkan...' : 'Batalkan Pesanan'}
           </button>
@@ -265,10 +264,10 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
   }
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">Laporan</h2>
+    <div className="page-shell">
+      <h2 className="page-title">Laporan</h2>
 
-      <div role="radiogroup" aria-label="Rentang tanggal" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1">
+      <div role="radiogroup" aria-label="Rentang tanggal" className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1">
         {RANGE_PILLS.map(({ key, label }) => {
           const isSelected = key === rangeKey;
           return (
@@ -278,9 +277,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
               role="radio"
               aria-checked={isSelected}
               onClick={() => selectRange(key)}
-              className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold whitespace-nowrap ${
-                isSelected ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-200 bg-white text-stone-800'
-              }`}
+              className={`chip ${isSelected ? 'chip-active' : ''}`}
             >
               {label}
             </button>
@@ -325,7 +322,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         </div>
       )}
 
-      <p className="mt-3 text-sm font-semibold text-stone-600" aria-live="polite">
+      <p className="mt-4 text-sm font-semibold text-muted" aria-live="polite">
         {rangeLabel}
       </p>
 
@@ -349,19 +346,19 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
         type="button"
         onClick={handleDownload}
         disabled={!range || !hasData}
-        className={`mt-3 flex w-full items-center justify-center gap-2 ${SECONDARY_BUTTON}`}
+        className={`mt-4 flex w-full ${SECONDARY_BUTTON}`}
       >
         <Download size={18} aria-hidden="true" />
         Unduh Laporan CSV
       </button>
 
-      <h3 className="mt-6 font-bold">
+      <h3 className="section-title mt-6">
         Riwayat Transaksi{' '}
-        <span className="font-normal text-stone-600">
+        <span className="font-normal text-muted">
           ({historyOrders.length === orders.length ? orders.length : `${historyOrders.length} dari ${orders.length}`})
         </span>
       </h3>
-      {breakdown.voidedCount > 0 && <p className="text-sm text-stone-600">{breakdown.voidedCount} di antaranya dibatalkan.</p>}
+      {breakdown.voidedCount > 0 && <p className="text-sm text-muted">{breakdown.voidedCount} di antaranya dibatalkan.</p>}
 
       {orders.length === 0 ? (
         <div className="mt-2">
@@ -382,7 +379,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
             <div className="relative">
               <Search
                 size={18}
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-stone-500"
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-subtle"
                 aria-hidden="true"
               />
               <label htmlFor={historySearchId} className="sr-only">
@@ -398,7 +395,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
                 }}
                 placeholder="Cari nomor, menu, kasir..."
                 autoComplete="off"
-                className="min-h-11 w-full rounded-xl border border-stone-300 bg-white pr-3 pl-10 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                className="field pr-3 pl-10"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -413,7 +410,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
                     setHistoryStatus(event.target.value as HistoryStatusFilter);
                     setVisibleCount(PAGE_SIZE);
                   }}
-                  className="min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                  className="field text-sm"
                 >
                   <option value="all">Semua Status</option>
                   <option value="completed">Selesai</option>
@@ -431,7 +428,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
                     setHistorySort(event.target.value as HistorySort);
                     setVisibleCount(PAGE_SIZE);
                   }}
-                  className="min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                  className="field text-sm"
                 >
                   <option value="newest">Terbaru</option>
                   <option value="oldest">Terlama</option>
@@ -443,7 +440,7 @@ export function ReportsPage({ onGoToPos }: ReportsPageProps) {
           </div>
 
           {historyOrders.length === 0 ? (
-            <p className="mt-3 rounded-xl border border-stone-200 bg-white p-4 text-center text-sm text-stone-600">
+            <p className="card mt-3 text-center text-sm text-muted">
               Tidak ada transaksi yang cocok dengan pencarian atau filter.
             </p>
           ) : (

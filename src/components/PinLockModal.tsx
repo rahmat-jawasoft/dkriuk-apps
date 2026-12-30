@@ -145,13 +145,13 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
   else if (isLocked) message = `Terlalu banyak salah. Coba lagi dalam ${Math.ceil(remainingMs / 1000)} detik.`;
 
   const keyStyle =
-    'grid h-16 place-items-center rounded-2xl bg-stone-100 text-2xl font-bold tabular-nums text-stone-900 transition hover:bg-stone-200 active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100';
+    'grid h-16 place-items-center rounded-2xl bg-surface-muted text-2xl font-bold tabular-nums text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95 disabled:pointer-events-none disabled:opacity-50 disabled:active:scale-100';
 
   return (
     <Sheet
       title={
         <>
-          <LockKeyhole size={24} className="shrink-0 text-orange-700" aria-hidden="true" />
+          <LockKeyhole size={24} className="shrink-0 text-brand" aria-hidden="true" />
           {title}
         </>
       }
@@ -166,8 +166,8 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
           {Array.from({ length: MAX_PIN_LENGTH }, (_, index) => (
             <span
               key={index}
-              className={`h-4 w-4 rounded-full border-2 ${
-                index < pin.length ? 'border-orange-700 bg-orange-700' : 'border-stone-300 bg-white'
+              className={`h-4 w-4 rounded-full border-2 transition-[background-color,border-color,transform] duration-150 ${
+                index < pin.length ? 'animate-pop scale-110 border-brand bg-brand' : 'border-line-strong bg-surface'
               }`}
             />
           ))}
@@ -176,7 +176,7 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
         <p
           role="alert"
           className={`mt-3 min-h-10 text-center text-sm font-semibold ${
-            isLocked ? 'text-amber-800' : 'text-red-700'
+            isLocked ? 'text-warning' : 'text-danger'
           }`}
         >
           {message}
@@ -205,14 +205,14 @@ export function PinLockModal({ title, description, candidates, onSuccess, onClos
             aria-label="OK, periksa PIN"
             onClick={() => void submit(pin)}
             disabled={isKeypadDisabled || pin.length < MIN_PIN_LENGTH}
-            className="grid h-16 place-items-center rounded-2xl bg-orange-700 text-white transition hover:bg-orange-800 active:scale-[0.96] disabled:opacity-50 disabled:active:scale-100"
+            className="grid h-16 place-items-center rounded-2xl bg-brand text-white transition-[background-color,transform] duration-150 hover:bg-brand-hover active:scale-95 disabled:pointer-events-none disabled:opacity-50 disabled:active:scale-100"
           >
             <Check size={28} aria-hidden="true" />
           </button>
         </div>
-        <p className="mt-3 text-center text-xs text-stone-600">PIN 4 sampai 6 angka. Tekan tanda centang jika sudah.</p>
-        <details className="mt-2 text-sm text-stone-700">
-          <summary className="cursor-pointer py-3 font-semibold text-orange-700">Lupa PIN?</summary>
+        <p className="meta-text mt-3 text-center">PIN 4 sampai 6 angka. Tekan tanda centang jika sudah.</p>
+        <details className="mt-2 text-sm text-ink">
+          <summary className="cursor-pointer py-3 font-semibold text-brand">Lupa PIN?</summary>
           <p>Jika PIN kasir terlupa, minta Pemilik membuka Pengaturan → Staf &amp; PIN → Ubah / Ganti PIN di samping nama kasir.</p>
           <p className="mt-2">Jika PIN Pemilik terlupa, Pemilik lain yang masih memiliki akses dapat menggantinya dari menu yang sama. Mengganti kata sandi akun cloud tidak mengubah PIN.</p>
         </details>

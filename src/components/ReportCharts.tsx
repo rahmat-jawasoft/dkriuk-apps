@@ -2,8 +2,8 @@ import type { RevenueBucket, TopMenuItem } from '../lib/calculations';
 import { formatQty, formatRupiah } from '../lib/format';
 
 // min-w-0 wajib: tanpa ini kartu grafik di grid melebar mengikuti lebar SVG dan membuat halaman bisa digeser ke samping.
-const CHART_CARD = 'min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
-const EMPTY_TEXT = 'mt-3 rounded-xl bg-stone-50 p-4 text-center text-sm text-stone-600';
+const CHART_CARD = 'card min-w-0';
+const EMPTY_TEXT = 'mt-3 rounded-xl bg-surface-muted p-4 text-center text-sm text-muted';
 
 /** Batang omzet per hari/jam. SVG ringan: tanpa library, tetap bisa di-scroll di layar sempit. */
 export function RevenueBarChart({ title, buckets }: { title: string; buckets: readonly RevenueBucket[] }) {
@@ -17,7 +17,7 @@ export function RevenueBarChart({ title, buckets }: { title: string; buckets: re
 
   return (
     <section className={CHART_CARD} aria-label={title}>
-      <h3 className="font-bold">{title}</h3>
+      <h3 className="section-title">{title}</h3>
       {totalCount === 0 ? (
         <p className={EMPTY_TEXT}>Belum ada penjualan pada rentang ini.</p>
       ) : (
@@ -30,7 +30,7 @@ export function RevenueBarChart({ title, buckets }: { title: string; buckets: re
               className="h-40"
               style={{ minWidth: width }}
             >
-              <line x1={8} y1={plotBottom} x2={width - 8} y2={plotBottom} stroke="#e7e5e4" />
+              <line x1={8} y1={plotBottom} x2={width - 8} y2={plotBottom} stroke="var(--color-line)" />
               {buckets.map((bucket, index) => {
                 const height = max === 0 ? 0 : Math.max(2, Math.round((bucket.total / max) * plotHeight));
                 const x = 14 + index * step;
@@ -43,12 +43,12 @@ export function RevenueBarChart({ title, buckets }: { title: string; buckets: re
                       width={18}
                       height={height}
                       rx={4}
-                      className={bucket.total > 0 ? 'fill-orange-500' : 'fill-stone-200'}
+                      className={bucket.total > 0 ? 'fill-brand' : 'fill-line'}
                     >
                       <title>{`${bucket.label}: ${formatRupiah(bucket.total)}, ${bucket.count} pesanan`}</title>
                     </rect>
                     {index % labelEvery === 0 && (
-                      <text x={x + 9} y={140} textAnchor="middle" fontSize={10} className="fill-stone-500">
+                      <text x={x + 9} y={140} textAnchor="middle" fontSize={10} className="fill-subtle">
                         {bucket.label}
                       </text>
                     )}
@@ -68,7 +68,7 @@ export function RevenueBarChart({ title, buckets }: { title: string; buckets: re
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-xs text-stone-600">
+          <p className="mt-2 text-xs text-muted">
             Tertinggi {formatRupiah(max)} • {totalCount} pesanan
           </p>
         </>
@@ -83,7 +83,7 @@ export function TopItemsChart({ items }: { items: readonly TopMenuItem[] }) {
 
   return (
     <section className={CHART_CARD} aria-label="Menu Terlaris">
-      <h3 className="font-bold">Menu Terlaris</h3>
+      <h3 className="section-title">Menu Terlaris</h3>
       {items.length === 0 ? (
         <p className={EMPTY_TEXT}>Belum ada penjualan pada rentang ini.</p>
       ) : (
@@ -92,13 +92,13 @@ export function TopItemsChart({ items }: { items: readonly TopMenuItem[] }) {
             <li key={item.name}>
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate font-medium">{item.name}</span>
-                <span className="shrink-0 tabular-nums text-stone-600">
+                <span className="shrink-0 tabular-nums text-muted">
                   {formatQty(item.qty)} porsi • {formatRupiah(item.total)}
                 </span>
               </div>
-              <div className="mt-1 h-3 rounded-full bg-stone-100">
+              <div className="mt-1 h-3 rounded-full bg-surface-muted">
                 <div
-                  className="h-3 rounded-full bg-orange-500"
+                  className="h-3 rounded-full bg-brand-soft0"
                   style={{ width: `${Math.round((item.qty / max) * 100)}%` }}
                   role="meter"
                   aria-valuenow={item.qty}

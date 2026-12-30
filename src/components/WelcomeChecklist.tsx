@@ -52,13 +52,13 @@ export function WelcomeChecklist() {
   }
 
   return (
-    <section className="mb-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs" aria-label="Mulai Cepat">
+    <section className="card mb-4" aria-label="Mulai Cepat">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold">Mulai Cepat (3 Langkah)</h3>
+        <h3 className="section-title">Mulai Cepat (3 Langkah)</h3>
         <button
           type="button"
           onClick={handleHide}
-          className="min-h-9 rounded-lg px-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
+          className="btn btn-ghost min-h-11 px-2 text-sm"
         >
           Sembunyikan
         </button>
@@ -67,16 +67,16 @@ export function WelcomeChecklist() {
         {steps.map((step) => (
           <li key={step.label} className="flex items-start gap-2">
             {step.done ? (
-              <CircleCheck size={20} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CircleCheck size={20} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
             ) : (
-              <Circle size={20} className="mt-0.5 shrink-0 text-stone-400" aria-hidden="true" />
+              <Circle size={20} className="mt-0.5 shrink-0 text-faint" aria-hidden="true" />
             )}
             <span className="min-w-0">
-              <span className={`block text-sm font-semibold ${step.done ? 'text-stone-500 line-through' : ''}`}>
+              <span className={`block text-sm font-semibold ${step.done ? 'text-subtle line-through' : ''}`}>
                 {step.label}
                 <span className="sr-only">{step.done ? ' (selesai)' : ' (belum)'}</span>
               </span>
-              {!step.done && <span className="block text-xs text-stone-600">{step.hint}</span>}
+              {!step.done && <span className="block text-xs text-muted">{step.hint}</span>}
             </span>
           </li>
         ))}

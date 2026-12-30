@@ -131,25 +131,25 @@ export function CheckoutModal({
   return (
     <Sheet title="Pembayaran" onClose={onClose} dismissible={!isBusy}>
       <form onSubmit={handleSubmit}>
-        <div className="mt-2 rounded-xl border border-stone-200 bg-stone-100 p-3">
-          <p className="text-sm text-stone-600">
+        <div className="mt-2 rounded-xl border border-line bg-surface-muted p-3">
+          <p className="meta-text">
             Total • {itemCount} Item • {CHANNEL_LABELS[channel]}
           </p>
-          <p className="text-3xl font-bold tabular-nums">{formatRupiah(total)}</p>
+          <p className="text-3xl font-bold tabular-nums text-ink">{formatRupiah(total)}</p>
         </div>
 
         {packagingOptions.length > 0 && (
-          <section className="mt-4 rounded-xl border border-stone-200 p-3">
+          <section className="mt-4 rounded-xl border border-line p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm font-semibold">Perlengkapan</p>
-                <p className="text-sm text-stone-600">{packagingSummary || 'Tanpa perlengkapan'}</p>
+                <p className="text-sm text-muted">{packagingSummary || 'Tanpa perlengkapan'}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsPackagingOpen((open) => !open)}
                 disabled={isBusy}
-                className="min-h-11 shrink-0 rounded-xl bg-stone-100 px-4 font-semibold text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                className="btn btn-secondary shrink-0"
               >
                 {isPackagingOpen ? 'Selesai' : 'Ubah'}
               </button>
@@ -159,7 +159,7 @@ export function CheckoutModal({
                 <div className="relative mt-3">
                   <Search
                     size={18}
-                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-stone-500"
+                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-subtle"
                     aria-hidden="true"
                   />
                   <label htmlFor={packagingSearchId} className="sr-only">
@@ -172,11 +172,11 @@ export function CheckoutModal({
                     onChange={(event) => setPackagingSearch(event.target.value)}
                     placeholder="Cari perlengkapan..."
                     autoComplete="off"
-                    className="min-h-11 w-full rounded-xl border border-stone-300 bg-white pr-3 pl-10 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                    className="field pr-3 pl-10"
                   />
                 </div>
                 {visiblePackagingOptions.length === 0 ? (
-                  <p className="mt-3 rounded-xl bg-stone-50 p-3 text-center text-sm text-stone-600">
+                  <p className="mt-3 rounded-xl bg-surface-subtle p-3 text-center text-sm text-muted">
                     Tidak ada perlengkapan yang cocok.
                   </p>
                 ) : (
@@ -188,7 +188,7 @@ export function CheckoutModal({
                         <li key={option.stockItemId} className="flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <p className="truncate font-medium">{option.name}</p>
-                            <p className="text-xs text-stone-500">
+                            <p className="text-xs text-subtle">
                               Tersisa {option.availableQty} {option.unit}
                             </p>
                           </div>
@@ -198,7 +198,7 @@ export function CheckoutModal({
                               aria-label={`Kurangi ${option.name}`}
                               onClick={() => changePackagingQty(option.stockItemId, -1)}
                               disabled={isBusy || qty <= 0}
-                              className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                              className="grid h-11 w-11 place-items-center rounded-xl bg-surface-muted text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95 disabled:pointer-events-none disabled:opacity-50"
                             >
                               <Minus size={18} aria-hidden="true" />
                             </button>
@@ -208,7 +208,7 @@ export function CheckoutModal({
                               aria-label={`Tambah ${option.name}`}
                               onClick={() => changePackagingQty(option.stockItemId, 1)}
                               disabled={isBusy || qty >= maxQty}
-                              className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                              className="grid h-11 w-11 place-items-center rounded-xl bg-surface-muted text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95 disabled:pointer-events-none disabled:opacity-50"
                             >
                               <Plus size={18} aria-hidden="true" />
                             </button>
@@ -231,8 +231,8 @@ export function CheckoutModal({
               return (
                 <label
                   key={key}
-                  className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border text-sm font-semibold focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
-                    isSelected ? 'border-orange-700 bg-orange-50 text-stone-900' : 'border-stone-200 bg-white text-stone-800'
+                  className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border text-sm font-semibold transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 ${
+                    isSelected ? 'border-brand bg-brand-soft text-ink' : 'border-line bg-surface text-ink'
                   }`}
                 >
                   <input
@@ -259,7 +259,7 @@ export function CheckoutModal({
               <button
                 type="button"
                 onClick={() => setCashReceived(total)}
-                className="min-h-11 rounded-xl bg-stone-100 px-2 font-medium whitespace-nowrap text-stone-800 hover:bg-stone-200"
+                className="btn btn-secondary px-2 whitespace-nowrap"
               >
                 Uang Pas
               </button>
@@ -269,7 +269,7 @@ export function CheckoutModal({
                   type="button"
                   onClick={() => setCashReceived(amount)}
                   disabled={amount < total}
-                  className="min-h-11 rounded-xl bg-stone-100 px-2 font-medium whitespace-nowrap tabular-nums text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                  className="btn btn-secondary px-2 whitespace-nowrap tabular-nums"
                 >
                   {formatRupiah(amount)}
                 </button>
@@ -281,10 +281,8 @@ export function CheckoutModal({
             {cashReceived > 0 && (
               <p
                 role="status"
-                className={`mt-2 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 font-bold tabular-nums ${
-                  cashShortfall > 0
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                className={`alert mt-2 flex items-center justify-between gap-3 font-bold tabular-nums ${
+                  cashShortfall > 0 ? 'alert-danger' : 'alert-success'
                 }`}
               >
                 <span>{cashShortfall > 0 ? 'Uang Kurang' : 'Kembalian'}</span>
@@ -300,19 +298,19 @@ export function CheckoutModal({
               <img
                 src={qrisImageData}
                 alt="Kode QRIS toko"
-                className="mx-auto w-full max-w-72 rounded-xl border border-stone-200"
+                className="mx-auto w-full max-w-72 rounded-xl border border-line"
               />
             ) : (
-              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-left text-sm text-amber-800">
+              <p className="alert alert-warning p-3 text-left">
                 Gambar QRIS belum dipasang. Tunjukkan QRIS cetak Anda ke pembeli. Gambar bisa dipasang nanti di Pengaturan.
               </p>
             )}
-            <p className="mt-2 text-sm text-stone-600">Pastikan uang sudah masuk sebelum menyelesaikan transaksi.</p>
+            <p className="mt-2 text-sm text-muted">Pastikan uang sudah masuk sebelum menyelesaikan transaksi.</p>
           </div>
         )}
 
         {method === 'ojol' && (
-          <p className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-700">
+          <p className="alert alert-info mt-4 p-3">
             Dibayar lewat aplikasi ojol. Tidak ada uang yang masuk ke laci kasir.
           </p>
         )}
@@ -320,7 +318,7 @@ export function CheckoutModal({
         <button
           type="submit"
           disabled={isBusy || !canConfirm}
-          className="mt-5 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+          className="btn btn-primary mt-5 w-full min-h-12"
         >
           {isBusy ? 'Menyimpan...' : 'Selesaikan Transaksi'}
         </button>

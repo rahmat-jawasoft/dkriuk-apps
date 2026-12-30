@@ -98,11 +98,13 @@ interface MenuCardProps {
 
 function MenuCard({ menu, categoryLabel, price, portions, isSoldOut, isLowStock, qtyInCart, onTap }: MenuCardProps) {
   let badge: { text: string; style: string } | null = null;
-  if (isSoldOut) badge = { text: 'Habis', style: 'bg-red-50 text-red-700 border-red-200' };
+  if (isSoldOut) badge = { text: 'Habis', style: 'border-danger-border bg-danger-soft text-danger' };
   else if (portions !== null) {
     badge = {
       text: `Stok: ${portions}`,
-      style: isLowStock ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-stone-100 text-stone-700 border-stone-200',
+      style: isLowStock
+        ? 'border-warning-border bg-warning-soft text-warning'
+        : 'border-line bg-surface-muted text-muted',
     };
   }
 
@@ -111,31 +113,27 @@ function MenuCard({ menu, categoryLabel, price, portions, isSoldOut, isLowStock,
       type="button"
       onClick={onTap}
       disabled={isSoldOut}
-      className={`flex min-h-28 flex-col rounded-2xl border bg-white p-3 text-left shadow-xs transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${
-        qtyInCart > 0 ? 'border-orange-700' : 'border-stone-200'
+      className={`flex min-h-28 flex-col rounded-2xl border bg-surface p-3 text-left shadow-xs transition-[transform,border-color,box-shadow] duration-150 hover:shadow-sm active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${
+        qtyInCart > 0 ? 'border-brand' : 'border-line'
       }`}
     >
       <span className="flex min-h-6 w-full items-start justify-between gap-1">
         {qtyInCart > 0 ? (
-          <span className="rounded-full bg-orange-700 px-2 py-0.5 text-xs font-bold tabular-nums text-white">
+          <span className="badge animate-pop border-brand bg-brand font-bold tabular-nums text-white">
             {qtyInCart}x<span className="sr-only"> di keranjang</span>
           </span>
         ) : (
           <span />
         )}
-        {badge && (
-          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${badge.style}`}>
-            {badge.text}
-          </span>
-        )}
+        {badge && <span className={`badge tabular-nums ${badge.style}`}>{badge.text}</span>}
       </span>
       {categoryLabel && (
-        <span className="mt-1 max-w-full self-start rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold wrap-anywhere text-orange-800">
+        <span className="mt-1 max-w-full self-start rounded-md bg-brand-soft px-2 py-0.5 text-xs font-semibold wrap-anywhere text-brand-ink">
           <span className="sr-only">Kategori: </span>{categoryLabel}
         </span>
       )}
-      <span className="mt-1 line-clamp-2 font-semibold">{menu.name}</span>
-      <span className="mt-auto pt-2 text-base font-bold tabular-nums text-orange-700">{formatRupiah(price)}</span>
+      <span className="mt-1 line-clamp-2 font-semibold text-ink">{menu.name}</span>
+      <span className="mt-auto pt-2 text-base font-bold tabular-nums text-brand">{formatRupiah(price)}</span>
     </button>
   );
 }
@@ -178,7 +176,7 @@ function CartDrawer({
 
   return (
     <Sheet title="Keranjang" onClose={onClose}>
-      <ul className="mt-2 divide-y divide-stone-200">
+      <ul className="mt-2 divide-y divide-line">
           {lines.map((line) => {
             const options = [line.variantName, line.sambalOption].filter(Boolean).join(' • ');
             return (
@@ -186,8 +184,8 @@ function CartDrawer({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold break-words">{line.menu.name}</p>
-                    {options !== '' && <p className="text-sm text-stone-600">{options}</p>}
-                    <p className="text-sm tabular-nums text-stone-600">{formatRupiah(line.unitPrice)} / porsi</p>
+                    {options !== '' && <p className="text-sm text-muted">{options}</p>}
+                    <p className="text-sm tabular-nums text-muted">{formatRupiah(line.unitPrice)} / porsi</p>
                   </div>
                   <p className="shrink-0 font-bold tabular-nums">{formatRupiah(line.subtotal)}</p>
                 </div>
@@ -201,7 +199,7 @@ function CartDrawer({
                   autoComplete="off"
                   aria-label={`Catatan untuk ${line.menu.name}`}
                   placeholder="Tambah catatan (boleh kosong)"
-                  className="mt-2 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+                  className="field mt-2 min-h-11 px-3"
                 />
 
                 <div className="mt-2 flex items-center justify-between gap-3">
@@ -209,7 +207,7 @@ function CartDrawer({
                     type="button"
                     onClick={() => onRemove(line.id)}
                     aria-label={`Hapus ${line.menu.name}`}
-                    className="inline-flex min-h-11 items-center gap-1 rounded-xl px-3 text-sm font-medium text-red-700 hover:bg-red-50"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl px-3 text-sm font-medium text-danger transition-[background-color,transform] duration-150 hover:bg-danger-soft active:scale-95"
                   >
                     <Trash size={18} aria-hidden="true" />
                     Hapus
@@ -219,7 +217,7 @@ function CartDrawer({
                       type="button"
                       aria-label={`Kurangi ${line.menu.name}`}
                       onClick={() => onChangeQty(line.id, -1)}
-                      className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200"
+                      className="grid h-11 w-11 place-items-center rounded-xl bg-surface-muted text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95"
                     >
                       <Minus size={20} aria-hidden="true" />
                     </button>
@@ -229,7 +227,7 @@ function CartDrawer({
                       aria-label={`Tambah ${line.menu.name}`}
                       onClick={() => onChangeQty(line.id, 1)}
                       disabled={!canIncrease(line)}
-                      className="grid h-11 w-11 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+                      className="grid h-11 w-11 place-items-center rounded-xl bg-surface-muted text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95 disabled:pointer-events-none disabled:opacity-50"
                     >
                       <Plus size={20} aria-hidden="true" />
                     </button>
@@ -240,16 +238,16 @@ function CartDrawer({
           })}
         </ul>
 
-        <div className="mt-2 flex items-center justify-between gap-3 border-t border-stone-200 pt-3">
+        <div className="mt-2 flex items-center justify-between gap-3 border-t border-line pt-3">
           <span className="font-semibold">Total</span>
           <span className="text-xl font-bold tabular-nums">{formatRupiah(total)}</span>
         </div>
 
-        <div className="mt-4 rounded-xl border border-stone-200 p-3">
+        <div className="mt-4 rounded-xl border border-line p-3">
           <label htmlFor={draftLabelId} className="block text-sm font-semibold">
             Simpan sebagai Draft
           </label>
-          <p className="mt-0.5 text-xs text-stone-600">Pesanan belum dibayar bisa dilanjutkan nanti.</p>
+          <p className="mt-0.5 text-xs text-muted">Pesanan belum dibayar bisa dilanjutkan nanti.</p>
           <input
             id={draftLabelId}
             type="text"
@@ -258,13 +256,13 @@ function CartDrawer({
             maxLength={60}
             autoComplete="off"
             placeholder="Nama pembeli / meja (boleh kosong)"
-            className="mt-2 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+            className="field mt-2 min-h-11 px-3"
           />
           <button
             type="button"
             onClick={() => void handleSaveDraft()}
             disabled={isSavingDraft}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 font-semibold text-orange-800 hover:bg-orange-100 disabled:opacity-50"
+            className="btn btn-soft mt-2 w-full"
           >
             <Save size={18} aria-hidden="true" />
             {isSavingDraft ? 'Menyimpan...' : 'Simpan Draft'}
@@ -275,14 +273,14 @@ function CartDrawer({
           <button
             type="button"
             onClick={onClear}
-            className="min-h-11 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
+            className="btn btn-secondary"
           >
             Kosongkan
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 rounded-xl bg-orange-700 px-4 font-semibold text-white hover:bg-orange-800"
+            className="btn btn-primary"
           >
             Selesai
           </button>
@@ -590,17 +588,23 @@ export function PosPage({ onGoToShift }: PosPageProps) {
   }
 
   return (
-    <div
-      className={
-        totalItems > 0
-          ? 'pb-[calc(9rem+env(safe-area-inset-bottom))]'
-          : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'
-      }
-    >
+    <div className={totalItems > 0 ? 'page-shell-with-cart' : 'page-shell'}>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="page-title">Kasir</h2>
+        <button
+          type="button"
+          onClick={() => setIsDraftListOpen(true)}
+          className="btn btn-secondary min-h-11 rounded-full px-3 text-sm"
+        >
+          <FileText size={16} className="text-brand" aria-hidden="true" />
+          Draft{drafts.length > 0 ? ` (${drafts.length})` : ''}
+        </button>
+      </div>
+
       <WelcomeChecklist />
 
       {openShift === null && (
-        <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+        <div className="alert alert-warning mb-4 p-4">
           <div className="flex items-start gap-3">
             <Wallet size={24} className="mt-0.5 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
@@ -608,28 +612,14 @@ export function PosPage({ onGoToShift }: PosPageProps) {
               <p className="text-sm">Buka kasir dulu supaya pesanan bisa dibayar.</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onGoToShift}
-            className="mt-3 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98]"
-          >
+          <button type="button" onClick={onGoToShift} className="btn btn-primary mt-3 w-full min-h-12">
             Buka Kasir Sekarang
           </button>
         </div>
       )}
 
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-stone-600">Saluran Penjualan</p>
-        <button
-          type="button"
-          onClick={() => setIsDraftListOpen(true)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-sm font-semibold text-stone-800 hover:bg-stone-50"
-        >
-          <FileText size={16} className="text-orange-700" aria-hidden="true" />
-          Draft{drafts.length > 0 ? ` (${drafts.length})` : ''}
-        </button>
-      </div>
-      <div role="radiogroup" aria-label="Saluran penjualan" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+      <p className="section-label">Saluran Penjualan</p>
+      <div role="radiogroup" aria-label="Saluran penjualan" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
         {CHANNELS.map((key) => {
           const isSelected = key === channel;
           return (
@@ -639,12 +629,12 @@ export function PosPage({ onGoToShift }: PosPageProps) {
               role="radio"
               aria-checked={isSelected}
               onClick={() => setChannel(key)}
-              className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold whitespace-nowrap ${
+              className={`chip ${
                 isSelected
                   ? isOjolChannel(key)
-                    ? 'border-sky-700 bg-sky-700 text-white'
-                    : 'border-orange-700 bg-orange-700 text-white'
-                  : 'border-stone-200 bg-white text-stone-800'
+                    ? 'border-info bg-info text-white'
+                    : 'chip-active'
+                  : ''
               }`}
             >
               {CHANNEL_LABELS[key]}
@@ -653,11 +643,11 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         })}
       </div>
       {isOjolChannel(channel) && (
-        <p className="mt-2 text-xs font-medium text-sky-800">Harga ojol aktif — komisi dihitung otomatis di laporan.</p>
+        <p className="mt-2 text-xs font-medium text-info">Harga ojol aktif — komisi dihitung otomatis di laporan.</p>
       )}
 
-      <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200">
-        <Search size={20} className="shrink-0 text-stone-500" aria-hidden="true" />
+      <div className="mt-4 flex min-h-12 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 transition-[border-color,box-shadow] duration-150 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-border">
+        <Search size={20} className="shrink-0 text-subtle" aria-hidden="true" />
         <input
           type="search"
           value={search}
@@ -665,12 +655,12 @@ export function PosPage({ onGoToShift }: PosPageProps) {
           aria-label="Cari menu"
           placeholder="Cari menu..."
           autoComplete="off"
-          className="w-full min-w-0 bg-transparent py-2 text-base text-stone-900 outline-none placeholder:text-stone-400"
+          className="w-full min-w-0 bg-transparent py-2 text-base text-ink outline-none placeholder:text-subtle"
         />
       </div>
 
-      <p className="mt-3 text-xs font-semibold text-stone-600">Kategori Menu</p>
-      <div role="tablist" aria-label="Kategori menu" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+      <p className="section-label mt-4">Kategori Menu</p>
+      <div role="tablist" aria-label="Kategori menu" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
         {[{ id: ALL_CATEGORIES, name: 'Semua' }, ...categories.filter((category) => category.is_active)].map((category) => {
           const isSelected = category.id === categoryId;
           return (
@@ -680,9 +670,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
               role="tab"
               aria-selected={isSelected}
               onClick={() => setCategoryId(category.id)}
-              className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
-                isSelected ? 'bg-orange-700 text-white' : 'bg-stone-100 text-stone-800'
-              }`}
+              className={`chip ${isSelected ? 'chip-active' : 'border-transparent bg-surface-muted'}`}
             >
               {category.name}
             </button>
@@ -703,7 +691,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
                   setSearch('');
                   setCategoryId(ALL_CATEGORIES);
                 }}
-                className="min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200"
+                className="btn btn-secondary w-full"
               >
                 Tampilkan Semua Menu
               </button>
@@ -732,27 +720,27 @@ export function PosPage({ onGoToShift }: PosPageProps) {
       )}
 
       {totalItems > 0 && (
-        <div className="fixed right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 z-20 mx-auto max-w-lg px-3 pb-2">
-          <div className="flex items-center gap-2 rounded-2xl bg-stone-900 p-2 text-white shadow-lg">
+        <div className="animate-sheet-in fixed right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 z-20 mx-auto max-w-lg px-3 pb-2">
+          <div className="flex items-center gap-2 rounded-2xl bg-ink p-2 text-white shadow-lg">
             <button
               type="button"
               onClick={() => setIsCartOpen(true)}
               aria-label={`Keranjang: ${totalItems} item, ${formatRupiah(total)}. Ketuk untuk ubah`}
-              className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left"
+              className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left transition-transform duration-150 active:scale-[0.98]"
             >
               <ShoppingCart size={22} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0">
                 <span className="block truncate font-bold tabular-nums">
                   {totalItems} Item • {formatRupiah(total)}
                 </span>
-                <span className="block truncate text-xs text-stone-300">Ketuk untuk ubah pesanan</span>
+                <span className="block truncate text-xs text-line-strong">Ketuk untuk ubah pesanan</span>
               </span>
             </button>
             <button
               type="button"
               onClick={() => setIsCrosscheckOpen(true)}
               disabled={!canPay}
-              className="inline-flex min-h-12 shrink-0 items-center gap-1 rounded-xl bg-orange-700 px-5 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+              className="btn btn-primary min-h-12 shrink-0 px-5"
             >
               Bayar
               <ArrowRight size={18} aria-hidden="true" />

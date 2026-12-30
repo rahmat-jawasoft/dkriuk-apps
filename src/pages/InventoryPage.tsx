@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { History, Package, Plus, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
 import { EmptyState } from '../components/EmptyState';
 import { Sheet } from '../components/Sheet';
@@ -104,19 +104,16 @@ const HISTORY_PAGE_SIZE = 20;
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
-const PRIMARY_BASE =
-  'rounded-xl bg-orange-700 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
-const PRIMARY_BUTTON = `min-h-12 w-full px-4 ${PRIMARY_BASE}`;
-const PRIMARY_BUTTON_SMALL = `min-h-11 w-full px-4 ${PRIMARY_BASE}`;
-const SECONDARY_BASE = 'rounded-xl bg-stone-100 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
-const SECONDARY_BUTTON = `min-h-11 px-4 ${SECONDARY_BASE}`;
-const FIELD_BASE =
-  'min-h-12 rounded-xl border border-stone-300 bg-white text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
-const FIELD = `w-full px-4 text-base ${FIELD_BASE}`;
+const PRIMARY_BUTTON = 'btn btn-primary w-full min-h-12';
+const PRIMARY_BUTTON_SMALL = 'btn btn-primary w-full';
+const SECONDARY_BUTTON = 'btn btn-secondary';
+const SECONDARY_BASE = SECONDARY_BUTTON;
+const FIELD = 'field';
+const FIELD_BASE = FIELD;
+const CARD_BASE = 'card';
 const LABEL = 'block text-sm font-semibold';
-const HINT = 'mt-1 text-sm text-stone-600';
-const CARD_BASE = 'rounded-2xl border border-stone-200 bg-white shadow-xs';
-const CARD = `p-4 ${CARD_BASE}`;
+const HINT = 'mt-1 text-sm text-muted';
+const CARD = 'card';
 
 const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   NAMA_KOSONG: 'Nama belum diisi.',
@@ -165,7 +162,7 @@ function FormSheet({ title, onClose, onSubmit, children }: FormSheetProps) {
 function FormError({ message }: { message: string }) {
   if (message === '') return null;
   return (
-    <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+    <p role="alert" className="alert alert-danger mt-4">
       {message}
     </p>
   );
@@ -356,7 +353,7 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
       <div
         role="status"
         className={`mt-3 rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums ${
-          profitDirect < 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          profitDirect < 0 ? 'border-danger-border bg-danger-soft text-danger' : 'border-success-border bg-success-soft text-success'
         }`}
       >
         <p>
@@ -375,7 +372,7 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
         <p className={HINT}>Contoh: Dada, Paha Atas, Sayap. Kosongkan jika menu ini tidak punya pilihan potongan.</p>
         <ul className="mt-2 space-y-3">
           {variants.map((row, index) => (
-            <li key={row.key} className="rounded-xl border border-stone-200 p-3">
+            <li key={row.key} className="rounded-xl border border-line p-3">
               <div className="flex items-center gap-2">
                 <input
                   type="text"
@@ -393,14 +390,14 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
                   type="button"
                   aria-label={`Hapus potongan ${row.name || index + 1}`}
                   onClick={() => setVariants((current) => current.filter((item) => item.key !== row.key))}
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-danger hover:bg-danger-soft"
                 >
                   <X size={20} aria-hidden="true" />
                 </button>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div>
-                  <p className="mb-1 text-xs text-stone-600">Tambahan harga</p>
+                  <p className="mb-1 text-xs text-muted">Tambahan harga</p>
                   <CurrencyInput
                     ariaLabel={`Tambahan harga potongan ${row.name || index + 1}`}
                     value={row.priceDelta}
@@ -410,7 +407,7 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
                   />
                 </div>
                 <div>
-                  <p className="mb-1 text-xs text-stone-600">Tambahan modal</p>
+                  <p className="mb-1 text-xs text-muted">Tambahan modal</p>
                   <CurrencyInput
                     ariaLabel={`Tambahan modal potongan ${row.name || index + 1}`}
                     value={row.hppDelta}
@@ -437,13 +434,13 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
         {sambalOptions.length > 0 && (
           <ul className="mt-2 flex flex-wrap gap-2">
             {sambalOptions.map((option) => (
-              <li key={option} className="flex items-center rounded-full border border-stone-200 bg-stone-100 pl-3 text-sm font-semibold">
+              <li key={option} className="flex items-center rounded-full border border-line bg-surface-muted pl-3 text-sm font-semibold">
                 {option}
                 <button
                   type="button"
                   aria-label={`Hapus sambal ${option}`}
                   onClick={() => setSambalOptions((current) => current.filter((item) => item !== option))}
-                  className="grid h-9 w-9 place-items-center rounded-full text-stone-600 hover:bg-stone-200"
+                  className="grid h-11 w-11 place-items-center rounded-full text-muted transition-[background-color,transform] duration-150 hover:bg-line active:scale-95"
                 >
                   <X size={16} aria-hidden="true" />
                 </button>
@@ -512,12 +509,12 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
                   aria-label={`Jumlah ${stock?.name ?? 'bahan'} per porsi`}
                   className={`w-16 shrink-0 px-2 text-center text-base tabular-nums ${FIELD_BASE}`}
                 />
-                <span className="w-12 shrink-0 truncate text-sm text-stone-600">{stock?.unit ?? ''}</span>
+                <span className="w-12 shrink-0 truncate text-sm text-muted">{stock?.unit ?? ''}</span>
                 <button
                   type="button"
                   aria-label={`Hapus bahan ${stock?.name ?? index + 1}`}
                   onClick={() => setStockLinks((current) => current.filter((item) => item.key !== link.key))}
-                  className="grid h-11 w-9 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-danger transition-[background-color,transform] duration-150 hover:bg-danger-soft active:scale-95"
                 >
                   <X size={20} aria-hidden="true" />
                 </button>
@@ -535,16 +532,16 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
         </button>
       </fieldset>
 
-      <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+      <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 transition-colors duration-150 hover:bg-surface-muted">
         <input
           type="checkbox"
           checked={isAvailable}
           onChange={(event) => setIsAvailable(event.target.checked)}
-          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+          className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
         />
         <span>
           <span className="block font-semibold">Menu dijual</span>
-          <span className="block text-sm text-stone-600">Hilangkan centang jika menu ini sedang tidak dijual.</span>
+          <span className="block text-sm text-muted">Hilangkan centang jika menu ini sedang tidak dijual.</span>
         </span>
       </label>
 
@@ -555,7 +552,7 @@ function MenuFormSheet({ menu, categories, stockItems, onDelete, onClose }: Menu
           type="button"
           onClick={() => onDelete(menu)}
           disabled={isBusy}
-          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+          className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-danger-border bg-danger-soft px-4 font-semibold text-danger hover:bg-danger-tint disabled:opacity-50"
         >
           <Trash2 size={18} aria-hidden="true" />
           Hapus Menu
@@ -592,7 +589,7 @@ export function DeleteMenuSheet({
 
   return (
     <Sheet title="Hapus Menu" dismissible={!isBusy} onClose={onClose}>
-      <p className="mt-3 text-sm text-stone-700">
+      <p className="mt-3 text-sm text-ink-muted">
         Menu <strong>{menu.name}</strong> akan dihapus dari daftar menu dan layar Kasir. Transaksi, laporan, dan struk
         yang sudah tercatat tetap tersimpan.
       </p>
@@ -605,7 +602,7 @@ export function DeleteMenuSheet({
           type="button"
           onClick={() => void handleDelete()}
           disabled={isBusy}
-          className="min-h-11 rounded-xl bg-red-700 px-4 font-semibold text-white transition hover:bg-red-800 disabled:opacity-50"
+          className="min-h-11 rounded-xl bg-danger px-4 font-semibold text-white transition hover:bg-danger-hover disabled:opacity-50"
         >
           {isBusy ? 'Menghapus...' : 'Hapus'}
         </button>
@@ -652,7 +649,7 @@ function CategorySheet({ categories, onClose }: { categories: Category[]; onClos
 
   return (
     <FormSheet title="Kelola Kategori" onClose={onClose} onSubmit={handleAdd}>
-      <ul className="mt-2 divide-y divide-stone-200">
+      <ul className="mt-2 divide-y divide-line">
         {categories.map((category) => (
           <li key={category.id} className="py-3">
             {editingId === category.id ? (
@@ -680,7 +677,7 @@ function CategorySheet({ categories, onClose }: { categories: Category[]; onClos
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2">
-                <p className={`min-w-0 font-semibold break-words ${category.is_active ? '' : 'text-stone-500'}`}>
+                <p className={`min-w-0 font-semibold break-words ${category.is_active ? '' : 'text-subtle'}`}>
                   {category.name}
                   {!category.is_active && <span className="ml-2 text-xs font-normal">(nonaktif)</span>}
                 </p>
@@ -692,7 +689,7 @@ function CategorySheet({ categories, onClose }: { categories: Category[]; onClos
                       setDraftName(category.name);
                     }}
                     aria-label={`Ubah nama ${category.name}`}
-                    className="min-h-11 rounded-xl px-3 text-sm font-medium text-stone-800 hover:bg-stone-100"
+                    className="min-h-11 rounded-xl px-3 text-sm font-medium text-ink-soft hover:bg-surface-muted"
                   >
                     Ubah
                   </button>
@@ -711,7 +708,7 @@ function CategorySheet({ categories, onClose }: { categories: Category[]; onClos
                       )
                     }
                     aria-label={`${category.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${category.name}`}
-                    className="min-h-11 rounded-xl px-3 text-sm font-medium text-stone-800 hover:bg-stone-100"
+                    className="min-h-11 rounded-xl px-3 text-sm font-medium text-ink-soft hover:bg-surface-muted"
                   >
                     {category.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                   </button>
@@ -751,15 +748,21 @@ interface MenuTabProps {
   categories: Category[];
   menus: MenuItem[];
   stockItems: StockItem[];
+  /** Bertambah saat tombol tambah di thumb zone ditekan. */
+  openAddSignal: number;
 }
 
-function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
+function MenuTab({ categories, menus, stockItems, openAddSignal }: MenuTabProps) {
   const { store } = useSession();
   const { showToast } = useToast();
   // undefined = formulir tertutup, null = menu baru.
   const [formMenu, setFormMenu] = useState<MenuItem | null | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<MenuItem | null>(null);
   const [isCategorySheetOpen, setIsCategorySheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (openAddSignal > 0) setFormMenu(null);
+  }, [openAddSignal]);
 
   const knownCategoryIds = new Set(categories.map((category) => category.id));
   const groups = [
@@ -773,15 +776,13 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
 
   return (
     <div className="mt-3">
-      <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={() => setFormMenu(null)} className={`flex items-center justify-center gap-1 ${PRIMARY_BUTTON}`}>
-          <Plus size={20} aria-hidden="true" />
-          Tambah Menu
-        </button>
-        <button type="button" onClick={() => setIsCategorySheetOpen(true)} className={`min-h-12 px-4 ${SECONDARY_BASE}`}>
-          Kelola Kategori
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => setIsCategorySheetOpen(true)}
+        className={`w-full min-h-11 ${SECONDARY_BASE}`}
+      >
+        Kelola Kategori
+      </button>
 
       {menus.length === 0 ? (
         <div className={`mt-3 ${CARD_BASE}`}>
@@ -800,7 +801,7 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
       ) : (
         groups.map((group) => (
           <section key={group.key} className="mt-4" aria-label={group.title}>
-            <h3 className="text-sm font-bold text-stone-600">{group.title}</h3>
+            <h3 className="section-label">{group.title}</h3>
             <ul className="mt-2 space-y-2">
               {[...group.items]
                 .sort((a, b) => a.name.localeCompare(b.name, 'id'))
@@ -817,21 +818,21 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
                         <span className="flex items-start justify-between gap-2">
                           <span className="min-w-0 font-semibold break-words">{menu.name}</span>
                           {!menu.is_available && (
-                            <span className="shrink-0 rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-700">
+                            <span className="shrink-0 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-xs font-semibold text-ink-muted">
                               Tidak dijual
                             </span>
                           )}
                         </span>
-                        <span className="mt-1 block text-sm tabular-nums text-stone-600">
-                          Harga <strong className="font-bold text-stone-900">{formatRupiah(menu.price_direct)}</strong> • Ojol{' '}
-                          <strong className="font-bold text-stone-900">{formatRupiah(menu.price_ojol)}</strong>
+                        <span className="mt-1 block text-sm tabular-nums text-muted">
+                          Harga <strong className="font-bold text-ink">{formatRupiah(menu.price_direct)}</strong> • Ojol{' '}
+                          <strong className="font-bold text-ink">{formatRupiah(menu.price_ojol)}</strong>
                         </span>
-                        <span className="block text-sm tabular-nums text-stone-600">
-                          Modal <strong className="font-bold text-stone-900">{formatRupiah(menu.hpp)}</strong> •{' '}
+                        <span className="block text-sm tabular-nums text-muted">
+                          Modal <strong className="font-bold text-ink">{formatRupiah(menu.hpp)}</strong> •{' '}
                           {profit < 0 ? (
-                            <strong className="font-bold text-red-700">Rugi {formatRupiah(-profit)}</strong>
+                            <strong className="font-bold text-danger">Rugi {formatRupiah(-profit)}</strong>
                           ) : (
-                            <strong className="font-bold text-emerald-700">Untung {formatRupiah(profit)}</strong>
+                            <strong className="font-bold text-success">Untung {formatRupiah(profit)}</strong>
                           )}
                         </span>
                       </button>
@@ -973,7 +974,7 @@ function StockFormSheet({
         value={effectiveStockType}
         onChange={(event) => setStockType(event.target.value as StockType)}
         disabled={isPackaging}
-        className={`mt-1 ${FIELD} disabled:bg-stone-100 disabled:text-stone-500`}
+        className={`mt-1 ${FIELD} disabled:bg-surface-muted disabled:text-subtle`}
       >
         <option value="raw">Bahan Mentah</option>
         <option value="finished">Siap Jual</option>
@@ -1024,7 +1025,7 @@ function StockFormSheet({
       />
       <p className={HINT}>Muncul tanda "Menipis" jika stok sudah sama atau di bawah angka ini.</p>
 
-      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 transition-colors duration-150 hover:bg-surface-muted">
         <input
           type="checkbox"
           checked={isPackaging}
@@ -1033,27 +1034,27 @@ function StockFormSheet({
             setIsPackaging(checked);
             if (checked) setStockType('raw');
           }}
-          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+          className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
         />
         <span>
           <span className="block font-semibold">Kemasan / plastik</span>
-          <span className="block text-sm text-stone-600">
+          <span className="block text-sm text-muted">
             Kasir bisa memilih kemasan ini saat pembayaran. Pemakaiannya tidak dihitung per porsi otomatis.
           </span>
         </span>
       </label>
 
       {stock && (
-        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 transition-colors duration-150 hover:bg-surface-muted">
           <input
             type="checkbox"
             checked={isActive}
             onChange={(event) => setIsActive(event.target.checked)}
-            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+            className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
           />
           <span>
             <span className="block font-semibold">Bahan masih dipakai</span>
-            <span className="block text-sm text-stone-600">
+            <span className="block text-sm text-muted">
               {isPackaging
                 ? 'Jika centang dihilangkan, kemasan ini tidak bisa dipilih kasir saat pembayaran.'
                 : 'Jika centang dihilangkan, menu yang memakai bahan ini akan tampil "Habis" di Kasir.'}
@@ -1122,9 +1123,9 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
 
   return (
     <FormSheet title={`${mode === 'restock' ? 'Restock' : 'Penyesuaian Stok'}: ${stock.name}`} onClose={onClose} onSubmit={handleSubmit}>
-      <p className="mt-2 text-sm text-stone-600">
+      <p className="mt-2 text-sm text-muted">
         Stok sekarang:{' '}
-        <strong className="font-bold tabular-nums text-stone-900">
+        <strong className="font-bold tabular-nums text-ink">
           {formatQty(stock.current_qty)} {stock.unit}
         </strong>
       </p>
@@ -1144,7 +1145,7 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
           placeholder={mode === 'restock' ? '0' : 'Contoh: 5 atau -3'}
           className={`w-full px-4 text-lg font-bold tabular-nums ${FIELD_BASE}`}
         />
-        <span className="shrink-0 text-stone-600">{stock.unit}</span>
+        <span className="shrink-0 text-muted">{stock.unit}</span>
       </div>
       <p className={HINT}>
         {mode === 'restock'
@@ -1157,10 +1158,10 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
             type="button"
             onClick={() => setAdjustmentSign(1)}
             aria-pressed={qty !== null && qty > 0}
-            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${
+            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold transition-[background-color,border-color,transform] duration-150 active:scale-95 ${
               qty !== null && qty > 0
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                : 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+                ? 'border-success-border bg-success-soft text-success'
+                : 'border-line bg-surface text-ink hover:bg-surface-muted'
             }`}
           >
             + Tambah
@@ -1169,10 +1170,10 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
             type="button"
             onClick={() => setAdjustmentSign(-1)}
             aria-pressed={qty !== null && qty < 0}
-            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${
+            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold transition-[background-color,border-color,transform] duration-150 active:scale-95 ${
               qty !== null && qty < 0
-                ? 'border-red-300 bg-red-50 text-red-700'
-                : 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+                ? 'border-danger-border bg-danger-soft text-danger'
+                : 'border-line bg-surface text-ink hover:bg-surface-muted'
             }`}
           >
             − Kurangi
@@ -1184,10 +1185,10 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
         role="status"
         className={`mt-3 rounded-xl border px-3 py-2 font-bold tabular-nums ${
           qtyText.trim() === '' || isInsufficient || qty === 0
-            ? 'border-red-200 bg-red-50 text-red-700'
+            ? 'border-danger-border bg-danger-soft text-danger'
             : qty === null || resultQty === null
-              ? 'border-amber-200 bg-amber-50 text-amber-800'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              ? 'border-warning-border bg-warning-soft text-warning'
+              : 'border-success-border bg-success-soft text-success'
         }`}
       >
         {qtyText.trim() === ''
@@ -1206,7 +1207,7 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
       </p>
 
       <label htmlFor={ids.note} className={`mt-4 ${LABEL}`}>
-        Catatan <span className="font-normal text-stone-600">(boleh kosong)</span>
+        Catatan <span className="font-normal text-muted">(boleh kosong)</span>
       </label>
       <input
         id={ids.note}
@@ -1277,15 +1278,15 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
 
   return (
     <FormSheet title={`Selesai Produksi: ${stock.name}`} onClose={onClose} onSubmit={handleSubmit}>
-      <p className="mt-2 text-sm text-stone-600">
+      <p className="mt-2 text-sm text-muted">
         Stok {stock.name} sekarang:{' '}
-        <strong className="font-bold tabular-nums text-stone-900">
+        <strong className="font-bold tabular-nums text-ink">
           {formatQty(stock.current_qty)} {stock.unit}
         </strong>
       </p>
       {recipeText !== '' && (
-        <p className="mt-1 text-sm text-stone-600">
-          Resep per 1 {stock.unit}: <strong className="font-semibold text-stone-800">{recipeText}</strong>
+        <p className="mt-1 text-sm text-muted">
+          Resep per 1 {stock.unit}: <strong className="font-semibold text-ink-soft">{recipeText}</strong>
         </p>
       )}
 
@@ -1304,7 +1305,7 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
           placeholder="0"
           className={`w-full px-4 text-lg font-bold tabular-nums ${FIELD_BASE}`}
         />
-        <span className="shrink-0 text-stone-600">{stock.unit}</span>
+        <span className="shrink-0 text-muted">{stock.unit}</span>
       </div>
       <p className={HINT}>Boleh pecahan, misalnya 2,5</p>
 
@@ -1312,8 +1313,8 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
         role="status"
         className={`mt-3 rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums ${
           qtyText.trim() === '' || qty === null || qty <= 0 || !plan?.canProduce
-            ? 'border-amber-200 bg-amber-50 text-amber-800'
-            : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            ? 'border-warning-border bg-warning-soft text-warning'
+            : 'border-success-border bg-success-soft text-success'
         }`}
       >
         {qtyText.trim() === ''
@@ -1328,12 +1329,12 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
       </p>
 
       {qty !== null && qty > 0 && plan && (
-        <div className="mt-3 rounded-xl border border-stone-200 p-3">
-          <p className="text-xs font-semibold text-stone-600">Perubahan stok</p>
+        <div className="mt-3 rounded-xl border border-line p-3">
+          <p className="section-label">Perubahan stok</p>
           <ul className="mt-2 space-y-2 text-sm">
             <li className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 font-semibold break-words">+ {stock.name}</span>
-              <span className="shrink-0 font-bold tabular-nums text-emerald-700">
+              <span className="shrink-0 font-bold tabular-nums text-success">
                 +{formatQty(qty)} {stock.unit}
               </span>
             </li>
@@ -1341,11 +1342,11 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
               <li key={item.stockItemId} className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 break-words">− {item.name}</span>
                 <span
-                  className={`shrink-0 text-right font-bold tabular-nums ${item.isEnough ? 'text-stone-800' : 'text-red-700'}`}
+                  className={`shrink-0 text-right font-bold tabular-nums ${item.isEnough ? 'text-ink-soft' : 'text-danger'}`}
                 >
                   −{formatQty(item.neededQty)} {item.unit}
                   {item.isEnough && (
-                    <span className="block text-xs font-normal text-stone-500">
+                    <span className="block text-xs font-normal text-subtle">
                       Sisa {formatQty(item.remainingQty)} {item.unit}
                     </span>
                   )}
@@ -1357,7 +1358,7 @@ export function ProductionSheet({ stock, stockItems, onClose }: ProductionSheetP
       )}
 
       <label htmlFor={ids.note} className={`mt-4 ${LABEL}`}>
-        Catatan <span className="font-normal text-stone-600">(boleh kosong)</span>
+        Catatan <span className="font-normal text-muted">(boleh kosong)</span>
       </label>
       <input
         id={ids.note}
@@ -1396,7 +1397,7 @@ export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZ
 
   if (entries.length === 0) {
     return (
-      <p className="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-center text-sm text-stone-600">
+      <p className="mt-3 rounded-xl border border-line bg-surface-muted p-4 text-center text-sm text-muted">
         Belum ada riwayat penambahan atau pengurangan stok untuk bahan ini.
       </p>
     );
@@ -1410,16 +1411,16 @@ export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZ
           const isIncrease = movement.delta_qty > 0;
           const note = stockMovementNoteText(movement);
           return (
-            <li key={movement.id} className="rounded-xl border border-stone-200 p-3">
+            <li key={movement.id} className="rounded-xl border border-line p-3">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="min-w-0 font-semibold break-words">{stockMovementLabel(movement)}</p>
-                <p className={`shrink-0 font-bold tabular-nums ${isIncrease ? 'text-emerald-700' : 'text-red-700'}`}>
+                <p className={`shrink-0 font-bold tabular-nums ${isIncrease ? 'text-success' : 'text-danger'}`}>
                   {isIncrease ? '+' : '−'}
                   {formatQty(Math.abs(movement.delta_qty))} {stock.unit}
                 </p>
               </div>
-              {note !== '' && <p className="mt-1 text-sm break-words text-stone-700">{note}</p>}
-              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-stone-600">
+              {note !== '' && <p className="mt-1 text-sm break-words text-ink-muted">{note}</p>}
+              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted">
                 <span>{formatTanggal(movement.created_at)}</span>
                 <span className="tabular-nums">
                   Sisa {formatQty(balanceAfter)} {stock.unit}
@@ -1490,7 +1491,7 @@ export function DeleteStockSheet({
 
   return (
     <Sheet title="Hapus Bahan" dismissible={!isBusy} onClose={onClose}>
-      <p className="mt-3 text-sm text-stone-700">
+      <p className="mt-3 text-sm text-ink-muted">
         Bahan <strong>{stock.name}</strong> akan dihapus dari daftar stok, pilihan resep menu, dan kasir. Riwayat mutasi
         stok serta transaksi yang sudah tercatat tetap tersimpan.
       </p>
@@ -1503,7 +1504,7 @@ export function DeleteStockSheet({
           type="button"
           onClick={() => void handleDelete()}
           disabled={isBusy}
-          className="min-h-11 rounded-xl bg-red-700 px-4 font-semibold text-white transition hover:bg-red-800 disabled:opacity-50"
+          className="min-h-11 rounded-xl bg-danger px-4 font-semibold text-white transition hover:bg-danger-hover disabled:opacity-50"
         >
           {isBusy ? 'Menghapus...' : 'Hapus'}
         </button>
@@ -1531,13 +1532,25 @@ const STOCK_TYPE_FILTERS: { key: StockTypeFilter; label: string }[] = [
   { key: 'finished', label: 'Siap Jual' },
 ];
 
-function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockItem[] }) {
+function StockTab({
+  storeId,
+  stockItems,
+  openAddSignal,
+}: {
+  storeId: string;
+  stockItems: StockItem[];
+  openAddSignal: number;
+}) {
   const { showToast } = useToast();
   const [sheet, setSheet] = useState<StockSheetState>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState(ALL_STOCK_CATEGORIES);
   const [statusFilter, setStatusFilter] = useState<StockStatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<StockTypeFilter>('all');
+
+  useEffect(() => {
+    if (openAddSignal > 0) setSheet({ kind: 'form', stock: null });
+  }, [openAddSignal]);
 
   const allGroups = groupStockItems(stockItems);
   const existingNames = allGroups.map(group => group.label).filter(label => label !== UNCATEGORIZED_STOCK);
@@ -1571,19 +1584,10 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
 
   return (
     <div className="mt-3">
-      <button
-        type="button"
-        onClick={() => setSheet({ kind: 'form', stock: null })}
-        className={`flex items-center justify-center gap-1 ${PRIMARY_BUTTON}`}
-      >
-        <Plus size={20} aria-hidden="true" />
-        Tambah Bahan Stok
-      </button>
-
       {stockItems.length > 0 && (
         <>
-          <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200">
-            <Search size={20} className="shrink-0 text-stone-500" aria-hidden="true" />
+          <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 transition-[border-color,box-shadow] duration-150 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-border">
+            <Search size={20} className="shrink-0 text-subtle" aria-hidden="true" />
             <input
               type="search"
               value={search}
@@ -1591,12 +1595,12 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
               aria-label="Cari bahan stok"
               placeholder="Cari bahan..."
               autoComplete="off"
-              className="w-full min-w-0 bg-transparent py-2 text-base text-stone-900 outline-none placeholder:text-stone-400"
+              className="w-full min-w-0 bg-transparent py-2 text-base text-ink outline-none placeholder:text-subtle"
             />
           </div>
 
-          <p className="mt-3 text-xs font-semibold text-stone-600">Jenis Bahan</p>
-          <div role="tablist" aria-label="Jenis bahan" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+          <p className="section-label mt-4">Jenis Bahan</p>
+          <div role="tablist" aria-label="Jenis bahan" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
             {STOCK_TYPE_FILTERS.map((option) => {
               const isSelected = option.key === typeFilter;
               return (
@@ -1606,9 +1610,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setTypeFilter(option.key)}
-                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
-                    isSelected ? 'bg-orange-700 text-white' : 'bg-stone-100 text-stone-800'
-                  }`}
+                  className={`chip ${isSelected ? 'chip-active' : 'border-transparent bg-surface-muted'}`}
                 >
                   {option.label}
                 </button>
@@ -1616,8 +1618,8 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
             })}
           </div>
 
-          <p className="mt-3 text-xs font-semibold text-stone-600">Kategori Bahan</p>
-          <div role="tablist" aria-label="Kategori bahan" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+          <p className="section-label mt-4">Kategori Bahan</p>
+          <div role="tablist" aria-label="Kategori bahan" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
             {[{ key: ALL_STOCK_CATEGORIES, label: 'Semua' }, ...categoryOptions].map((option) => {
               const isSelected = option.key === activeCategory;
               return (
@@ -1627,9 +1629,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setCategoryFilter(option.key)}
-                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
-                    isSelected ? 'bg-orange-700 text-white' : 'bg-stone-100 text-stone-800'
-                  }`}
+                  className={`chip ${isSelected ? 'chip-active' : 'border-transparent bg-surface-muted'}`}
                 >
                   {option.label}
                 </button>
@@ -1637,8 +1637,8 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
             })}
           </div>
 
-          <p className="mt-3 text-xs font-semibold text-stone-600">Status Stok</p>
-          <div role="tablist" aria-label="Status stok" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 pb-1">
+          <p className="section-label mt-4">Status Stok</p>
+          <div role="tablist" aria-label="Status stok" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
             {STOCK_STATUS_FILTERS.map((option) => {
               const isSelected = option.key === statusFilter;
               return (
@@ -1648,9 +1648,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setStatusFilter(option.key)}
-                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap ${
-                    isSelected ? 'bg-orange-700 text-white' : 'bg-stone-100 text-stone-800'
-                  }`}
+                  className={`chip ${isSelected ? 'chip-active' : 'border-transparent bg-surface-muted'}`}
                 >
                   {option.label}
                 </button>
@@ -1659,14 +1657,14 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
           </div>
 
           {isFiltering && (
-            <div className="mt-3 flex items-center justify-between gap-2 text-sm text-stone-600">
+            <div className="mt-3 flex items-center justify-between gap-2 text-sm text-muted">
               <p>
                 Menampilkan {filteredItems.length} dari {stockItems.length} bahan
               </p>
               <button
                 type="button"
                 onClick={resetFilters}
-                className="min-h-9 shrink-0 rounded-lg px-2 font-semibold text-orange-700 hover:bg-orange-50"
+                className="btn btn-ghost min-h-11 shrink-0 px-2 text-brand hover:bg-brand-soft"
               >
                 Tampilkan Semua
               </button>
@@ -1705,14 +1703,14 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
         </div>
       ) : groups.map(({ label, items }) => (
         <section key={label} aria-label={label} className="mt-4">
-          <h3 className="text-sm font-bold text-stone-600">{label}</h3>
+          <h3 className="section-label">{label}</h3>
           <ul className="mt-2 space-y-3">
           {items.map((stock) => {
             let badge: { text: string; style: string } | null = null;
-            if (!stock.is_active) badge = { text: 'Tidak dipakai', style: 'bg-stone-100 text-stone-700 border-stone-200' };
-            else if (stock.current_qty <= 0) badge = { text: 'Habis', style: 'bg-red-50 text-red-700 border-red-200' };
+            if (!stock.is_active) badge = { text: 'Tidak dipakai', style: 'bg-surface-muted text-ink-muted border-line' };
+            else if (stock.current_qty <= 0) badge = { text: 'Habis', style: 'bg-danger-soft text-danger border-danger-border' };
             else if (stock.current_qty <= stock.min_alert_qty) {
-              badge = { text: 'Menipis', style: 'bg-amber-50 text-amber-800 border-amber-200' };
+              badge = { text: 'Menipis', style: 'bg-warning-soft text-warning border-warning-border' };
             }
             return (
               <li key={stock.id} className={`${CARD} ${stock.is_active ? '' : 'opacity-60'}`}>
@@ -1720,12 +1718,12 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                   <p className="min-w-0 font-semibold break-words">
                     {stock.name}
                     {stock.is_packaging === true && (
-                      <span className="ml-2 rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">
+                      <span className="ml-2 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand">
                         Kemasan
                       </span>
                     )}
                     {stock.stock_type === 'finished' && (
-                      <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                      <span className="ml-2 rounded-full bg-success-soft px-2 py-0.5 text-xs font-semibold text-success">
                         Siap Jual
                       </span>
                     )}
@@ -1735,9 +1733,9 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                   )}
                 </div>
                 <p className="mt-1 text-2xl font-bold tabular-nums">
-                  {formatQty(stock.current_qty)} <span className="text-base font-medium text-stone-600">{stock.unit}</span>
+                  {formatQty(stock.current_qty)} <span className="text-base font-medium text-muted">{stock.unit}</span>
                 </p>
-                <p className="text-sm tabular-nums text-stone-600">
+                <p className="text-sm tabular-nums text-muted">
                   Batas peringatan: {formatQty(stock.min_alert_qty)} {stock.unit}
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1745,7 +1743,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                     type="button"
                     onClick={() => setSheet({ kind: 'restock', stock })}
                     aria-label={`Restock ${stock.name}`}
-                    className="min-h-11 rounded-xl bg-orange-700 px-2 font-semibold text-white hover:bg-orange-800"
+                    className="btn btn-primary px-2"
                   >
                     + Restock
                   </button>
@@ -1762,7 +1760,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                   type="button"
                   onClick={() => setSheet({ kind: 'history', stock })}
                   aria-label={`Riwayat stok ${stock.name}`}
-                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 px-2 text-sm font-medium text-stone-800 hover:bg-stone-200"
+                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-surface-muted px-2 text-sm font-medium text-ink-soft hover:bg-line"
                 >
                   <History size={16} aria-hidden="true" />
                   Riwayat Stok
@@ -1772,7 +1770,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                     type="button"
                     onClick={() => setSheet({ kind: 'form', stock })}
                     aria-label={`Ubah bahan ${stock.name}`}
-                    className="min-h-11 rounded-xl px-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
+                    className="min-h-11 rounded-xl px-2 text-sm font-medium text-muted hover:bg-surface-muted"
                   >
                     Ubah Bahan
                   </button>
@@ -1780,7 +1778,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                     type="button"
                     onClick={() => setSheet({ kind: 'delete', stock })}
                     aria-label={`Hapus bahan ${stock.name}`}
-                    className="flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                    className="flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 text-sm font-medium text-danger hover:bg-danger-soft"
                   >
                     <Trash2 size={16} aria-hidden="true" />
                     Hapus Bahan
@@ -1831,6 +1829,7 @@ const TABS: { key: InventoryTab; label: string }[] = [
 export function InventoryPage() {
   const { store } = useSession();
   const [tab, setTab] = useState<InventoryTab>('menu');
+  const [openAddSignal, setOpenAddSignal] = useState(0);
 
   const categories = useLiveQuery(
     () => db.categories.where('store_id').equals(store.id).sortBy('sort_order'),
@@ -1849,10 +1848,10 @@ export function InventoryPage() {
   );
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">Stok</h2>
+    <div className="page-shell-with-fab">
+      <h2 className="page-title">Stok</h2>
 
-      <div role="tablist" aria-label="Bagian halaman Stok" className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+      <div role="tablist" aria-label="Bagian halaman Stok" className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-surface-muted p-1">
         {TABS.map(({ key, label }) => {
           const isSelected = key === tab;
           return (
@@ -1861,9 +1860,13 @@ export function InventoryPage() {
               type="button"
               role="tab"
               aria-selected={isSelected}
-              onClick={() => setTab(key)}
-              className={`min-h-12 rounded-xl font-semibold ${
-                isSelected ? 'bg-white text-orange-700 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+              onClick={() => {
+                setTab(key);
+                // Reset sinyal agar tab yang baru dipasang tidak langsung membuka formulir.
+                setOpenAddSignal(0);
+              }}
+              className={`min-h-12 rounded-xl font-semibold transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+                isSelected ? 'bg-surface text-brand shadow-xs' : 'text-muted hover:text-ink'
               }`}
             >
               {label}
@@ -1873,10 +1876,22 @@ export function InventoryPage() {
       </div>
 
       {tab === 'menu' ? (
-        <MenuTab categories={categories} menus={menus} stockItems={stockItems} />
+        <MenuTab categories={categories} menus={menus} stockItems={stockItems} openAddSignal={openAddSignal} />
       ) : (
-        <StockTab storeId={store.id} stockItems={stockItems} />
+        <StockTab storeId={store.id} stockItems={stockItems} openAddSignal={openAddSignal} />
       )}
+
+      {/* Aksi utama di thumb zone, label mengikuti tab yang aktif. */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-lg justify-end px-4">
+        <button
+          type="button"
+          onClick={() => setOpenAddSignal((count) => count + 1)}
+          className="btn btn-primary pointer-events-auto min-h-12 rounded-full px-5 shadow-lg"
+        >
+          <Plus size={20} aria-hidden="true" />
+          {tab === 'menu' ? 'Tambah Menu' : 'Tambah Bahan'}
+        </button>
+      </div>
     </div>
   );
 }

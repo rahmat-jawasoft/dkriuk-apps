@@ -16,13 +16,13 @@ export function EmptyState({ icon: Icon, title, description, action, variant = '
     <div
       className={
         variant === 'card'
-          ? 'rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-xs'
+          ? 'card p-6 text-center'
           : 'p-6 text-center'
       }
     >
-      <Icon size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-      <p className="mt-3 font-semibold">{title}</p>
-      <p className="mt-1 text-sm text-stone-600">{description}</p>
+      <Icon size={40} className="mx-auto text-faint" aria-hidden="true" />
+      <p className="section-title mt-3">{title}</p>
+      <p className="mt-1 text-sm text-muted">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

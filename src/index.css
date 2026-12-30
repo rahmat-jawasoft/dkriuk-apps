@@ -4,13 +4,102 @@
   /* Warna khas Kiosku: latar hangat dan aksen oranye yang lolos kontras AA untuk teks. */
   --color-cream: #fffbf7;
   --color-brand: #c2410c;
+  --color-brand-hover: #9a3412;
+  --color-brand-ink: #9a3412;
+  --color-brand-soft: #fff7ed;
+  --color-brand-tint: #ffedd5;
+  --color-brand-border: #fed7aa;
+
+  /* Warna semantik: dipakai untuk status, bukan sekadar hiasan. */
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-danger: #b91c1c;
+  --color-danger-hover: #991b1b;
+  --color-danger-solid: #dc2626;
+  --color-danger-soft: #fef2f2;
+  --color-danger-tint: #fee2e2;
+  --color-danger-border: #fecaca;
+  --color-info: #0369a1;
+  --color-info-soft: #f0f9ff;
+  --color-info-border: #bae6fd;
+
+  /* Permukaan & garis */
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fafaf9;
+  --color-surface-muted: #f5f5f4;
+  --color-line: #e7e5e4;
+  --color-line-strong: #d6d3d1;
+  --color-ink: #1c1917;
+  --color-ink-soft: #292524;
+  --color-ink-muted: #44403c;
+  --color-muted: #57534e;
+  --color-subtle: #78716c;
+  --color-faint: #a8a29e;
+
+  /* Gerak mikro yang konsisten */
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-sheet-in: sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-toast-in: toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pop: pop 180ms ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @layer base {
   /* Di layar lebar, kolom aplikasi berbingkai di atas latar netral. */
   body {
-    background-color: var(--color-stone-100);
+    background-color: var(--color-surface-muted);
     overscroll-behavior-x: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
   }
 
   :where(button, a, summary, [tabindex]):focus-visible {
@@ -21,6 +110,120 @@
   /* Radio/checkbox tersembunyi tidak terlihat saat fokus; induknya yang diberi cincin. */
   :where(input, textarea):focus-visible {
     outline-color: var(--color-brand);
+  }
+}
+
+@layer components {
+  /* Spacing halaman: satu sumber untuk ruang di atas menu bawah. */
+  .page-shell {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+
+  .page-shell-with-cart {
+    padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+  }
+
+  .page-shell-with-fab {
+    padding-bottom: calc(10rem + env(safe-area-inset-bottom));
+  }
+
+  /* Skala tipografi */
+  .page-title {
+    @apply text-2xl font-bold tracking-tight text-ink;
+  }
+
+  .section-title {
+    @apply text-base font-bold text-ink;
+  }
+
+  .section-label {
+    @apply text-xs font-semibold tracking-wide text-muted uppercase;
+  }
+
+  .meta-text {
+    @apply text-xs text-muted;
+  }
+
+  /* Permukaan */
+  .card {
+    @apply rounded-2xl border border-line bg-surface p-4 shadow-xs;
+  }
+
+  /* Form */
+  .field {
+    @apply min-h-12 w-full rounded-xl border border-line-strong bg-surface px-4 text-base text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand-border;
+  }
+
+  /* Tombol: semua punya target sentuh >= 44px dan umpan balik tekan yang sama. */
+  .btn {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 font-semibold transition-[transform,background-color,border-color,color,box-shadow] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 disabled:active:scale-100;
+  }
+
+  .btn-primary {
+    @apply bg-brand text-white shadow-xs hover:bg-brand-hover;
+  }
+
+  .btn-secondary {
+    @apply bg-surface-muted font-medium text-ink hover:bg-line;
+  }
+
+  .btn-danger {
+    @apply bg-danger-solid text-white hover:bg-danger-hover;
+  }
+
+  .btn-soft {
+    @apply border border-brand-border bg-brand-soft text-brand-ink hover:bg-brand-tint;
+  }
+
+  .btn-soft-danger {
+    @apply border border-danger-border bg-danger-soft text-danger hover:bg-danger-tint;
+  }
+
+  .btn-ghost {
+    @apply bg-transparent font-medium text-muted hover:bg-surface-muted;
+  }
+
+  /* Pilihan chip/kategori */
+  .chip {
+    @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-line bg-surface px-4 text-sm font-semibold whitespace-nowrap text-ink transition-[transform,background-color,border-color,color] duration-150 active:scale-95;
+  }
+
+  .chip-active {
+    @apply border-brand bg-brand text-white;
+  }
+
+  /* Badge & alert */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap;
+  }
+
+  .alert {
+    @apply rounded-xl border px-3 py-2 text-sm;
+  }
+
+  .alert-warning {
+    @apply border-warning-border bg-warning-soft text-warning;
+  }
+
+  .alert-danger {
+    @apply border-danger-border bg-danger-soft font-semibold text-danger;
+  }
+
+  .alert-success {
+    @apply border-success-border bg-success-soft text-success;
+  }
+
+  .alert-info {
+    @apply border-info-border bg-info-soft text-info;
+  }
+
+  /* Baris pilihan yang bisa digeser horizontal tanpa scrollbar mengganggu. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 

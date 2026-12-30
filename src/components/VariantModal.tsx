@@ -60,8 +60,8 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
                 return (
                   <label
                     key={option.name}
-                    className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
-                      isSelected ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white'
+                    className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 ${
+                      isSelected ? 'border-brand bg-brand-soft' : 'border-line bg-surface'
                     }`}
                   >
                     <input
@@ -72,7 +72,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
                       onChange={() => setVariantName(option.name)}
                     />
                     <span className="font-semibold">{option.name}</span>
-                    <span className="text-sm font-bold tabular-nums text-orange-700">
+                    <span className="text-sm font-bold tabular-nums text-brand">
                       {formatRupiah(getUnitPrice(menu, channel, option))}
                     </span>
                   </label>
@@ -91,8 +91,8 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
                 return (
                   <label
                     key={option}
-                    className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
-                      isSelected ? 'border-orange-700 bg-orange-50 text-stone-900' : 'border-stone-200 bg-white text-stone-800'
+                    className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 ${
+                      isSelected ? 'border-brand bg-brand-soft text-ink' : 'border-line bg-surface text-ink'
                     }`}
                   >
                     <input
@@ -111,7 +111,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
         )}
 
         <label htmlFor={noteFieldId} className="mt-4 block text-sm font-semibold">
-          Catatan <span className="font-normal text-stone-600">(boleh kosong)</span>
+          Catatan <span className="font-normal text-muted">(boleh kosong)</span>
         </label>
         <input
           id={noteFieldId}
@@ -121,7 +121,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
           maxLength={60}
           autoComplete="off"
           placeholder="Contoh: sambal dipisah"
-          className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200"
+          className="field mt-1"
         />
 
         <div className="mt-4 flex items-center justify-between gap-3">
@@ -132,7 +132,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
               aria-label="Kurangi jumlah"
               onClick={() => setQty((current) => Math.max(1, current - 1))}
               disabled={qty <= 1}
-              className="grid h-12 w-12 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+              className="grid h-12 w-12 place-items-center rounded-xl bg-surface-muted text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95 disabled:pointer-events-none disabled:opacity-50"
             >
               <Minus size={20} aria-hidden="true" />
             </button>
@@ -144,7 +144,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
               aria-label="Tambah jumlah"
               onClick={() => setQty((current) => current + 1)}
               disabled={!canIncrease}
-              className="grid h-12 w-12 place-items-center rounded-xl bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50"
+              className="grid h-12 w-12 place-items-center rounded-xl bg-surface-muted text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95 disabled:pointer-events-none disabled:opacity-50"
             >
               <Plus size={20} aria-hidden="true" />
             </button>
@@ -154,7 +154,7 @@ export function VariantModal({ menu, channel, maxQty, onAdd, onClose }: VariantM
         <button
           type="submit"
           disabled={needsVariant}
-          className="mt-5 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+          className="btn btn-primary mt-5 w-full min-h-12"
         >
           {needsVariant ? 'Pilih potongan dulu' : `Tambah ke Keranjang • ${formatRupiah(unitPrice * qty)}`}
         </button>

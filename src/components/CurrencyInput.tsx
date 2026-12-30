@@ -35,11 +35,11 @@ export function CurrencyInput({
 
   return (
     <div
-      className={`flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200 ${
+      className={`flex min-h-12 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 transition-[border-color,box-shadow] duration-150 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-border ${
         disabled ? 'opacity-50' : ''
       }`}
     >
-      <span className="font-bold text-stone-500">Rp</span>
+      <span className="font-bold text-subtle">Rp</span>
       <input
         id={id}
         type="text"
@@ -51,7 +51,7 @@ export function CurrencyInput({
         placeholder={placeholder}
         value={display}
         onChange={handleChange}
-        className="w-full min-w-0 bg-transparent py-2 text-lg font-bold tabular-nums text-stone-900 outline-none placeholder:font-normal placeholder:text-stone-400"
+        className="w-full min-w-0 bg-transparent py-2 text-lg font-bold tabular-nums text-ink outline-none placeholder:font-normal placeholder:text-subtle"
       />
     </div>
   );

@@ -52,9 +52,9 @@ function describeSync(
   pending: number,
   isOnline: boolean,
 ): { label: string; detail: string; icon: LucideIcon; style: string } {
-  const green = 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  const amber = 'bg-amber-50 text-amber-800 border-amber-200';
-  const grey = 'bg-stone-100 text-stone-700 border-stone-200';
+  const green = 'bg-success-soft text-success border-success-border';
+  const amber = 'bg-warning-soft text-warning border-warning-border';
+  const grey = 'bg-surface-muted text-muted border-line';
   const queued = `${pending} data antre`;
 
   switch (status) {
@@ -106,12 +106,12 @@ function SyncStatusSheet({ onClose }: { onClose: () => void }) {
         </div>
 
         {syncStatus === 'error' && syncError && (
-          <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          <p role="alert" className="mt-3 rounded-xl border border-danger-border bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
             {syncError}
           </p>
         )}
         {cloudUser?.email && syncStatus !== 'local' && (
-          <p className="mt-3 text-sm break-all text-stone-600">Akun cloud: {cloudUser.email}</p>
+          <p className="mt-3 text-sm break-all text-muted">Akun cloud: {cloudUser.email}</p>
         )}
 
         {syncStatus !== 'local' && (
@@ -119,7 +119,7 @@ function SyncStatusSheet({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={() => void syncNow()}
             disabled={!canSyncNow}
-            className="mt-4 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+            className="btn btn-primary mt-4 w-full min-h-12"
           >
             {syncStatus === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}
           </button>
@@ -140,9 +140,9 @@ function SyncBadge({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       aria-label={`Status data: ${label}. Ketuk untuk rincian`}
       title={label}
-      className="inline-flex min-h-11 items-center"
+      className="inline-flex min-h-11 items-center transition-transform duration-150 active:scale-95"
     >
-      <span className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2 text-xs font-semibold whitespace-nowrap ${style}`}>
+      <span className={`badge ${style}`}>
         <Icon size={14} aria-hidden="true" />
         <span className="hidden max-w-[9rem] truncate min-[400px]:inline">{label}</span>
       </span>
@@ -166,7 +166,7 @@ function StaffSwitcherSheet({ onSelect, onClose }: StaffSwitcherSheetProps) {
       onClose={onClose}
     >
       {staffList.length === 0 ? (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="alert alert-warning p-4">
             Belum ada nama kasir yang aktif.
           </p>
         ) : (
@@ -178,17 +178,17 @@ function StaffSwitcherSheet({ onSelect, onClose }: StaffSwitcherSheetProps) {
                   <button
                     type="button"
                     onClick={() => (isActive ? onClose() : onSelect(staff))}
-                    className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-4 text-left transition ${
+                    className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-4 text-left transition duration-150 active:scale-[0.98] ${
                       isActive
-                        ? 'border-orange-700 bg-orange-50 text-stone-900'
-                        : 'border-stone-200 bg-white text-stone-900 hover:bg-stone-100'
+                        ? 'border-brand bg-brand-soft text-ink'
+                        : 'border-line bg-surface text-ink hover:bg-surface-muted'
                     }`}
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">{staff.name}</span>
-                      <span className="block text-xs text-stone-600">{ROLE_LABELS[staff.role]}</span>
+                      <span className="block text-xs text-muted">{ROLE_LABELS[staff.role]}</span>
                     </span>
-                    {isActive && <Check size={20} className="shrink-0 text-orange-700" aria-hidden="true" />}
+                    {isActive && <Check size={20} className="shrink-0 text-brand" aria-hidden="true" />}
                   </button>
                 </li>
               );
@@ -218,17 +218,17 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
   }
 
   return (
-    <div className="relative mx-auto min-h-dvh max-w-lg bg-cream text-stone-900 sm:border-x sm:border-stone-200">
-      <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
+    <div className="relative mx-auto min-h-dvh max-w-lg bg-cream text-ink sm:border-x sm:border-line">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-sm">
         {/* Baris utama header (h-14). Baris Mode Pemilik di bawahnya hanya muncul saat terbuka. */}
-        <div className="flex h-14 items-center justify-between gap-2 px-3">
+        <div className="flex h-14 items-center justify-between gap-2 px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-sm font-bold">{store.name}</h1>
+          <h1 className="truncate text-base font-bold text-ink">{store.name}</h1>
           <button
             type="button"
             onClick={() => setIsStaffSheetOpen(true)}
             aria-label={`Kasir aktif: ${activeStaff?.name ?? 'belum dipilih'}. Ketuk untuk ganti kasir`}
-            className="inline-flex min-h-9 max-w-[9rem] shrink-0 items-center gap-1 rounded-full bg-stone-100 px-3 text-xs font-medium text-stone-800 hover:bg-stone-200"
+            className="inline-flex min-h-11 max-w-[9rem] shrink-0 items-center gap-1 rounded-full bg-surface-muted px-3 text-xs font-medium text-ink transition-[background-color,transform] duration-150 hover:bg-line active:scale-95"
           >
             <span className="truncate">Kasir: {activeStaff?.name ?? '-'}</span>
             <ChevronDown size={14} className="shrink-0" aria-hidden="true" />
@@ -241,8 +241,8 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
             aria-label="Pengaturan"
             aria-current={isSettingsOpen ? 'page' : undefined}
             onClick={onOpenSettings}
-            className={`grid h-11 w-11 place-items-center rounded-xl hover:bg-stone-100 ${
-              isSettingsOpen ? 'text-orange-700' : 'text-stone-600'
+            className={`grid h-11 w-11 place-items-center rounded-xl transition-[background-color,color,transform] duration-150 hover:bg-surface-muted active:scale-95 ${
+              isSettingsOpen ? 'bg-brand-soft text-brand' : 'text-muted'
             }`}
           >
             <Settings size={22} aria-hidden="true" />
@@ -251,7 +251,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
         </div>
 
         {isOwnerUnlocked && (
-          <div className="flex items-center justify-between gap-2 border-t border-emerald-200 bg-emerald-50 py-1 pr-2 pl-3 text-emerald-700">
+          <div className="flex items-center justify-between gap-2 border-t border-success-border bg-success-soft py-1 pr-2 pl-4 text-success">
             <p className="flex min-w-0 items-center gap-2 text-sm font-semibold">
               <LockOpen size={16} className="shrink-0" aria-hidden="true" />
               <span className="truncate">Mode Pemilik terbuka</span>
@@ -262,7 +262,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
                 lockOwner();
                 showToast('Mode Pemilik dikunci');
               }}
-              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-surface px-3 text-sm font-semibold text-success transition-transform duration-150 hover:bg-success-soft active:scale-95"
             >
               <Lock size={14} aria-hidden="true" />
               Kunci
@@ -270,7 +270,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
           </div>
         )}
         {isOwnerUnlocked && ownerUsesDefaultPin && (
-          <p role="alert" className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <p role="alert" className="border-t border-warning-border bg-warning-soft px-4 py-2 text-sm text-warning">
             <strong>PIN Pemilik masih PIN bawaan.</strong> Segera ganti di Pengaturan supaya kasir tidak bisa membuka
             halaman Pemilik.
           </p>
@@ -281,7 +281,7 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
 
       <nav
         aria-label="Menu utama"
-        className="fixed right-0 bottom-0 left-0 z-30 mx-auto grid h-[calc(4rem+env(safe-area-inset-bottom))] max-w-lg grid-cols-5 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)]"
+        className="fixed right-0 bottom-0 left-0 z-30 mx-auto grid h-[calc(4rem+env(safe-area-inset-bottom))] max-w-lg grid-cols-5 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm"
       >
         {TABS.map(({ key, label, icon: Icon }) => {
           const isActive = key === activeTab;
@@ -291,12 +291,18 @@ export function Layout({ activeTab, onTabChange, onOpenSettings, isSettingsOpen,
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onTabChange(key)}
-              className={`flex flex-col items-center justify-center gap-1 text-xs ${
-                isActive ? 'font-semibold text-orange-700' : 'text-stone-500 hover:text-stone-800'
-              }`}
+              className="flex min-h-11 flex-col items-center justify-center gap-0.5 transition-transform duration-150 active:scale-95"
             >
-              <Icon size={20} aria-hidden="true" />
-              {label}
+              <span
+                className={`grid h-8 w-12 place-items-center rounded-full transition-colors duration-200 ${
+                  isActive ? 'bg-brand-soft text-brand' : 'text-muted hover:bg-surface-muted hover:text-ink'
+                }`}
+              >
+                <Icon size={20} aria-hidden="true" />
+              </span>
+              <span className={`text-xs leading-4 ${isActive ? 'font-semibold text-brand' : 'text-muted'}`}>
+                {label}
+              </span>
             </button>
           );
         })}

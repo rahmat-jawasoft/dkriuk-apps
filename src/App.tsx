@@ -37,8 +37,8 @@ function OwnerGate({ pageTitle }: { pageTitle: string }) {
   const owners = staffList.filter((staff) => staff.role === 'owner');
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">{pageTitle}</h2>
+    <div className="page-shell">
+      <h2 className="page-title">{pageTitle}</h2>
       <div className="mt-4">
         <EmptyState
           icon={LockKeyhole}
@@ -48,7 +48,7 @@ function OwnerGate({ pageTitle }: { pageTitle: string }) {
             <button
               type="button"
               onClick={() => setIsPinOpen(true)}
-              className="min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98]"
+              className="btn btn-primary w-full min-h-12"
             >
               Masukkan PIN Pemilik
             </button>
@@ -151,7 +151,7 @@ function StoreGuard() {
 
   if (store === undefined) {
     return (
-      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center bg-cream text-stone-600 sm:border-x sm:border-stone-200">
+      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center bg-cream text-muted sm:border-x sm:border-line">
         Memuat...
       </div>
     );

@@ -56,24 +56,24 @@ export function SetupPage({ initialMode }: { initialMode: 'signup' | 'signin' })
   }
 
   return (
-    <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-cream px-4 py-8 text-stone-900 sm:border-x sm:border-stone-200">
+    <div className="relative mx-auto flex min-h-dvh max-w-lg flex-col justify-center bg-cream px-4 py-8 text-ink sm:border-x sm:border-line">
       <div className="mb-6 text-center">
-        <img src="/kiosku-192.png" width={80} height={80} alt="" className="mx-auto mb-4 rounded-3xl" />
-        <h1 className="text-2xl font-bold">Kiosku</h1>
-        <p className="mt-1 text-stone-600">Kasir &amp; keuangan warung</p>
+        <img src="/kiosku-192.png" width={80} height={80} alt="" className="animate-pop mx-auto mb-4 rounded-3xl" />
+        <h1 className="page-title">Kiosku</h1>
+        <p className="mt-1 text-muted">Kasir &amp; keuangan warung</p>
       </div>
 
       {!canHashPin && (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        <p className="alert alert-warning mb-4 p-3">
           Aplikasi harus dibuka lewat alamat <strong>https://</strong> atau <strong>localhost</strong>. Di alamat ini PIN
           tidak bisa diamankan, jadi toko belum bisa dibuat.
         </p>
       )}
 
       {supabase && canHashPin && (
-        <section className="mb-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs" aria-label="Akun Toko">
-          <h2 className="font-bold">Pakai Akun Toko</h2>
-          <p className="mt-1 mb-3 text-sm text-stone-600">
+        <section className="card mb-4" aria-label="Akun Toko">
+          <h2 className="section-title">Pakai Akun Toko</h2>
+          <p className="mt-1 mb-3 text-sm text-muted">
             Sudah punya toko? Pilih Masuk dengan email yang sama untuk mengambil data terakhir yang sudah terkirim ke cloud.
             Untuk pindah kasir ke HP ini, selesaikan penjualan dan sinkronkan HP lama dulu jika masih bisa diakses.
           </p>
@@ -84,29 +84,27 @@ export function SetupPage({ initialMode }: { initialMode: 'signup' | 'signin' })
               submitLabel={{ signup: 'Daftar & Buat Toko', signin: 'Masuk' }}
             />
           </fieldset>
-          {isOpeningCloud && <p role="status" className="mt-2 text-sm text-stone-600">Menyiapkan data toko di HP ini...</p>}
+          {isOpeningCloud && <p role="status" className="mt-2 text-sm text-muted">Menyiapkan data toko di HP ini...</p>}
         </section>
       )}
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs" aria-label="Mode Lokal">
-        <h2 className="font-bold">{supabase ? 'Atau pakai tanpa akun' : 'Mulai pakai di HP ini'}</h2>
+      <section className="card" aria-label="Mode Lokal">
+        <h2 className="section-title">{supabase ? 'Atau pakai tanpa akun' : 'Mulai pakai di HP ini'}</h2>
         <ul className="mt-3 space-y-2">
           {KEUNTUNGAN_LOKAL.map((text) => (
-            <li key={text} className="flex items-start gap-2 text-sm text-stone-700">
-              <Check size={18} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
+            <li key={text} className="flex items-start gap-2 text-sm text-ink-muted">
+              <Check size={18} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
               {text}
             </li>
           ))}
         </ul>
-        {supabase && <p className="mt-3 text-sm text-stone-600">Bisa dihubungkan ke akun cloud nanti lewat Pengaturan.</p>}
+        {supabase && <p className="mt-3 text-sm text-muted">Bisa dihubungkan ke akun cloud nanti lewat Pengaturan.</p>}
 
         <button
           type="button"
           onClick={handleUseLocalMode}
           disabled={isBusy || isOpeningCloud || !canHashPin}
-          className={`mt-4 min-h-12 w-full rounded-xl px-4 font-semibold transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 ${
-            supabase ? 'bg-stone-100 text-stone-800 hover:bg-stone-200' : 'bg-orange-700 text-white hover:bg-orange-800'
-          }`}
+          className={`mt-4 w-full min-h-12 ${supabase ? 'btn btn-secondary' : 'btn btn-primary'}`}
         >
           {isBusy ? 'Menyiapkan toko...' : 'Gunakan Mode Lokal Saja'}
         </button>

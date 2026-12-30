@@ -18,8 +18,7 @@ interface CloudAuthFormProps {
   submitLabel: Record<Mode, string>;
 }
 
-const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
+const FIELD = 'field';
 
 /** Formulir Daftar / Masuk akun toko (email + kata sandi Supabase). */
 export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated, submitLabel }: CloudAuthFormProps) {
@@ -90,7 +89,7 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
   return (
     <form onSubmit={handleSubmit} noValidate aria-label="Akun toko">
       {allowSignup && (
-        <div role="tablist" aria-label="Daftar atau masuk" className="grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+        <div role="tablist" aria-label="Daftar atau masuk" className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-muted p-1">
           {(['signup', 'signin'] as const).map((key) => (
             <button
               key={key}
@@ -99,8 +98,8 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
               role="tab"
               aria-selected={mode === key}
               onClick={() => switchMode(key)}
-              className={`min-h-11 rounded-xl font-semibold ${
-                mode === key ? 'bg-white text-orange-700 shadow-xs' : 'text-stone-600 hover:text-stone-900'
+              className={`min-h-11 rounded-xl font-semibold transition-[background-color,box-shadow,color] duration-150 active:scale-[0.98] ${
+                mode === key ? 'bg-white text-brand shadow-xs' : 'text-muted hover:text-ink'
               }`}
             >
               {key === 'signup' ? 'Daftar' : 'Masuk'}
@@ -139,12 +138,12 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
         className={FIELD}
       />
       {mode === 'signup' && (
-        <p className="mt-1 text-sm text-stone-600">Ini kata sandi akun toko, bukan PIN kasir. Catat di tempat aman.</p>
+        <p className="meta-text mt-1">Ini kata sandi akun toko, bukan PIN kasir. Catat di tempat aman.</p>
       )}
       <button
         type="button"
         disabled={isBusy}
-        className="min-h-11 text-sm font-semibold text-orange-700 underline underline-offset-2"
+        className="min-h-11 text-sm font-semibold text-brand underline underline-offset-2"
         onClick={() => {
           setPassword('');
           setError('');
@@ -156,12 +155,12 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
       </button>
 
       {info !== '' && (
-        <p role="status" className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700">
+        <p role="status" className="alert alert-success mt-3">
           {info}
         </p>
       )}
       {error !== '' && (
-        <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+        <p role="alert" className="alert alert-danger mt-3">
           {error}
         </p>
       )}
@@ -169,7 +168,7 @@ export function CloudAuthForm({ initialMode, allowSignup = true, onAuthenticated
       <button
         type="submit"
         disabled={isBusy}
-        className="mt-4 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+        className="btn btn-primary mt-4 w-full min-h-12"
       >
         {isBusy ? 'Memproses...' : submitLabel[mode]}
       </button>

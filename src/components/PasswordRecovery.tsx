@@ -5,12 +5,9 @@ import {
 } from '../lib/supabase';
 import { PasswordInput } from './PasswordInput';
 
-const field =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
-const primary =
-  'mt-4 min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
-const secondary =
-  'mt-2 min-h-11 w-full rounded-xl bg-stone-100 px-3 font-semibold text-stone-800 transition hover:bg-stone-200';
+const field = 'field';
+const primary = 'btn btn-primary mt-4 w-full min-h-12';
+const secondary = 'btn btn-secondary mt-2 w-full px-3';
 
 export function RequestResetForm({ initialEmail = '', onBack }: { initialEmail?: string; onBack: () => void }) {
   const id = useId();
@@ -45,10 +42,10 @@ export function RequestResetForm({ initialEmail = '', onBack }: { initialEmail?:
         <p role="status" className="mt-2 text-sm">Jika email tersebut terdaftar, Anda akan menerima tautan untuk membuat kata sandi baru. Periksa juga folder spam. Jangan bagikan tautan itu.</p>
       ) : (
         <>
-          <p className="mt-1 text-sm text-stone-600">Masukkan email akun toko. Tautan ini hanya untuk kata sandi cloud, bukan PIN.</p>
+          <p className="mt-1 text-sm text-muted">Masukkan email akun toko. Tautan ini hanya untuk kata sandi cloud, bukan PIN.</p>
           <label htmlFor={id} className="mt-3 block text-sm font-semibold">Email akun toko</label>
           <input id={id} type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={email} onChange={e => setEmail(e.target.value)} className={`mt-1 ${field}`} />
-          {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+          {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
           <button type="submit" className={primary} disabled={busy}>{busy ? 'Memproses...' : 'Kirim tautan pemulihan'}</button>
         </>
       )}
@@ -107,21 +104,21 @@ export function PasswordRecoveryPage() {
 
   const goHome = () => window.location.replace('/');
   return (
-    <main className="mx-auto min-h-dvh max-w-lg bg-cream p-4 text-stone-900 sm:border-x sm:border-stone-200">
-      <h1 className="mt-6 text-xl font-bold">Pemulihan akun Kiosku</h1>
-      <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
+    <main className="mx-auto min-h-dvh max-w-lg bg-cream p-4 text-ink sm:border-x sm:border-line">
+      <h1 className="page-title mt-6">Pemulihan akun Kiosku</h1>
+      <section className="card mt-4">
         {state === 'checking' && <p role="status">Memeriksa tautan...</p>}
-        {state === 'invalid' && <p role="alert" className="mb-3 text-sm text-red-700">{INVALID_RECOVERY_LINK}</p>}
+        {state === 'invalid' && <p role="alert" className="mb-3 text-sm text-danger">{INVALID_RECOVERY_LINK}</p>}
         {(state === 'invalid' || state === 'request') && <RequestResetForm onBack={goHome} />}
         {state === 'edit' && account && (
           <form aria-label="Buat kata sandi baru" onSubmit={submit} noValidate>
             <p className="text-sm">Buat kata sandi baru untuk <strong className="break-all">{account.email}</strong>. PIN staf tidak berubah.</p>
             <label className="mt-3 block font-semibold" htmlFor={pwId}>Kata Sandi Baru</label>
             <PasswordInput id={pwId} fieldName="kata sandi baru" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" className={field} />
-            <p className="mt-1 text-sm text-stone-600">Minimal {MIN_CLOUD_PASSWORD_LENGTH} karakter.</p>
+            <p className="mt-1 text-sm text-muted">Minimal {MIN_CLOUD_PASSWORD_LENGTH} karakter.</p>
             <label className="mt-3 block font-semibold" htmlFor={confirmId}>Ulangi Kata Sandi</label>
             <PasswordInput id={confirmId} fieldName="ulangan kata sandi" value={confirm} onChange={e => setConfirm(e.target.value)} autoComplete="new-password" className={field} />
-            {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+            {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
             <button type="submit" disabled={busy} className={primary}>{busy ? 'Menyimpan...' : 'Simpan kata sandi baru'}</button>
             <button type="button" disabled={busy} className={secondary} onClick={goHome}>Batal</button>
           </form>

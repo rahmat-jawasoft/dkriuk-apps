@@ -29,7 +29,7 @@ export function OrderDraftListModal({ drafts, onResume, onDelete, onClose }: Ord
     <Sheet
       title={
         <>
-          <FileText size={24} className="shrink-0 text-orange-700" aria-hidden="true" />
+          <FileText size={24} className="shrink-0 text-brand" aria-hidden="true" />
           Draft Pesanan
         </>
       }
@@ -37,7 +37,7 @@ export function OrderDraftListModal({ drafts, onResume, onDelete, onClose }: Ord
       onClose={onClose}
     >
       {drafts.length === 0 ? (
-        <p className="mt-3 rounded-xl border border-stone-200 bg-stone-100 p-4 text-center text-sm text-stone-600">
+        <p className="mt-3 rounded-xl border border-line bg-surface-muted p-4 text-center text-sm text-muted">
           Belum ada draft. Simpan pesanan dari keranjang supaya bisa dilanjutkan nanti.
         </p>
       ) : (
@@ -45,28 +45,28 @@ export function OrderDraftListModal({ drafts, onResume, onDelete, onClose }: Ord
           {drafts.map((draft) => {
             const isConfirming = confirmDeleteId === draft.id;
             return (
-              <li key={draft.id} className="rounded-2xl border border-stone-200 p-3">
+              <li key={draft.id} className="rounded-2xl border border-line p-3">
                 <div className="flex items-start justify-between gap-3">
                   <p className="min-w-0 font-semibold break-words">{draft.label || 'Draft tanpa nama'}</p>
                   <p className="shrink-0 font-bold tabular-nums">{formatRupiah(draft.total)}</p>
                 </div>
-                <p className="mt-0.5 text-xs text-stone-600">
+                <p className="mt-0.5 text-xs text-muted">
                   {formatTanggal(draft.updatedAt)} • {CHANNEL_LABELS[draft.channel]} • {draft.itemCount} Item
                 </p>
-                <ul className="mt-1.5 space-y-0.5 text-sm break-words text-stone-800">
+                <ul className="mt-1.5 space-y-0.5 text-sm break-words text-ink-soft">
                   {draft.items.map((item, index) => (
                     <li key={index}>{item}</li>
                   ))}
                 </ul>
 
                 {isConfirming ? (
-                  <div className="mt-2 rounded-xl border border-red-200 bg-red-50 p-2">
-                    <p className="text-sm font-medium text-red-700">Hapus draft ini?</p>
+                  <div className="mt-2 rounded-xl border border-danger-border bg-danger-soft p-2">
+                    <p className="text-sm font-medium text-danger">Hapus draft ini?</p>
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-11 rounded-xl bg-white px-3 font-medium text-stone-800 hover:bg-stone-100"
+                        className="btn btn-secondary px-3"
                       >
                         Batal
                       </button>
@@ -76,7 +76,7 @@ export function OrderDraftListModal({ drafts, onResume, onDelete, onClose }: Ord
                           setConfirmDeleteId(null);
                           onDelete(draft.id);
                         }}
-                        className="min-h-11 rounded-xl bg-red-700 px-3 font-semibold text-white hover:bg-red-800"
+                        className="btn btn-danger px-3"
                       >
                         Ya, Hapus
                       </button>
@@ -87,7 +87,7 @@ export function OrderDraftListModal({ drafts, onResume, onDelete, onClose }: Ord
                     <button
                       type="button"
                       onClick={() => onResume(draft.id)}
-                      className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-orange-700 px-3 font-semibold text-white hover:bg-orange-800"
+                      className="btn btn-primary px-3"
                     >
                       <Play size={16} aria-hidden="true" />
                       Lanjutkan
@@ -96,7 +96,7 @@ export function OrderDraftListModal({ drafts, onResume, onDelete, onClose }: Ord
                       type="button"
                       onClick={() => setConfirmDeleteId(draft.id)}
                       aria-label={`Hapus draft ${draft.label || 'tanpa nama'}`}
-                      className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 font-semibold text-red-700 hover:bg-red-100"
+                      className="btn btn-soft-danger px-3"
                     >
                       <Trash size={16} aria-hidden="true" />
                       Hapus

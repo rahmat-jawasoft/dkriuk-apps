@@ -22,10 +22,8 @@ interface ReceiptModalProps {
   closeLabel?: string;
 }
 
-const PRIMARY_BUTTON =
-  'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50';
-const SECONDARY_BUTTON =
-  'flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200';
+const PRIMARY_BUTTON = 'btn btn-primary w-full min-h-12';
+const SECONDARY_BUTTON = 'btn btn-secondary w-full';
 
 const EMPTY_CATEGORY_NAMES: ReceiptCategoryNames = {};
 
@@ -118,21 +116,21 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
     <Sheet
       title={
         <>
-          <CircleCheck size={24} className="shrink-0 text-emerald-700" aria-hidden="true" />
+          <CircleCheck size={24} className="shrink-0 text-success" aria-hidden="true" />
           Struk Pesanan
         </>
       }
       onClose={onClose}
     >
-      <div className="mt-2 rounded-2xl border border-stone-200 bg-cream p-4">
+      <div className="mt-2 rounded-2xl border border-line bg-cream p-4">
         {previewUrl ? (
           <img
             src={previewUrl}
             alt={`Struk pesanan ${order.order_number}`}
-            className="mx-auto w-full max-w-80 rounded-lg border border-stone-200 bg-white shadow-xs"
+            className="animate-fade-in mx-auto w-full max-w-80 rounded-lg border border-line bg-surface shadow-xs"
           />
         ) : (
-          <p className="py-8 text-center text-sm text-stone-600">
+          <p className="py-8 text-center text-sm text-muted">
             {isPreparing ? 'Menyiapkan gambar struk...' : 'Gambar struk tidak bisa dibuat pada perangkat ini.'}
           </p>
         )}
@@ -144,7 +142,7 @@ export function ReceiptModal({ store, order, onClose, closeLabel = 'Pesanan Beri
             {canShare ? <Share2 size={20} aria-hidden="true" /> : <Download size={20} aria-hidden="true" />}
             {canShare ? 'Bagikan Gambar Struk' : 'Unduh Gambar Struk'}
           </button>
-          <p className="mt-1 text-center text-sm text-stone-600">
+          <p className="mt-1 text-center text-sm text-muted">
             {canShare
               ? 'Pilih WhatsApp pada menu bagikan untuk mengirim struk seperti kertas asli.'
               : 'Browser ini tidak mendukung bagikan gambar langsung. Unduh lalu kirim ke WhatsApp.'}

@@ -14,14 +14,10 @@ import type { Expense, Order, Shift } from '../types/models';
 const NO_ORDERS: Order[] = [];
 const NO_EXPENSES: Expense[] = [];
 
-const PRIMARY_BUTTON =
-  'min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
-const SECONDARY_BUTTON =
-  'min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
-const DANGER_BUTTON =
-  'min-h-11 w-full rounded-xl bg-red-600 px-4 font-semibold text-white hover:bg-red-700 disabled:opacity-50';
-const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
+const PRIMARY_BUTTON = 'btn btn-primary w-full min-h-12';
+const SECONDARY_BUTTON = 'btn btn-secondary w-full';
+const DANGER_BUTTON = 'btn btn-danger w-full';
+const FIELD = 'field';
 
 /** Kalimat selisih laci: negatif = kurang, positif = lebih, 0 = pas. */
 function describeCashDiff(diff: number): string {
@@ -30,31 +26,31 @@ function describeCashDiff(diff: number): string {
 }
 
 function cashDiffStyle(diff: number): string {
-  return diff < 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  return diff < 0 ? 'alert-danger' : 'alert-success';
 }
 
 function LastClosedShiftCard({ shift }: { shift: Shift }) {
   const diff = shift.cash_diff ?? 0;
   return (
-    <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs" aria-label="Tutup kasir terakhir">
-      <h3 className="font-bold">Tutup Kasir Terakhir</h3>
-      <p className="mt-0.5 text-sm text-stone-600">
+    <section className="card mt-4" aria-label="Tutup kasir terakhir">
+      <h3 className="section-title">Tutup Kasir Terakhir</h3>
+      <p className="mt-0.5 text-sm text-muted">
         {shift.cashier_name} • {formatTanggal(shift.closed_at ?? shift.updated_at)}
       </p>
       <dl className="mt-3 space-y-1 text-sm">
         <div className="flex justify-between gap-3">
-          <dt className="text-stone-600">Uang Tunai Seharusnya</dt>
+          <dt className="text-muted">Uang Tunai Seharusnya</dt>
           <dd className="font-bold tabular-nums">{formatRupiah(shift.closing_cash_expected ?? 0)}</dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-stone-600">Uang di Laci Saat Dihitung</dt>
+          <dt className="text-muted">Uang di Laci Saat Dihitung</dt>
           <dd className="font-bold tabular-nums">{formatRupiah(shift.closing_cash_actual ?? 0)}</dd>
         </div>
       </dl>
       <p className={`mt-3 rounded-xl border px-3 py-2 text-sm font-bold tabular-nums ${cashDiffStyle(diff)}`}>
         {describeCashDiff(diff)}
       </p>
-      {shift.notes !== '' && <p className="mt-2 text-sm text-stone-600">Catatan: {shift.notes}</p>}
+      {shift.notes !== '' && <p className="mt-2 text-sm text-muted">Catatan: {shift.notes}</p>}
     </section>
   );
 }
@@ -103,16 +99,16 @@ function ClosedShiftView() {
   }
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">Shift</h2>
+    <div className="page-shell">
+      <h2 className="page-title">Shift</h2>
 
-      <form onSubmit={handleSubmit} className="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+      <form onSubmit={handleSubmit} className="card mt-4">
         <div className="text-center">
-          <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl border border-amber-200 bg-amber-50 text-amber-800">
+          <div className="alert-warning mx-auto grid h-16 w-16 place-items-center rounded-2xl border">
             <Wallet size={32} aria-hidden="true" />
           </div>
           <h3 className="mt-3 text-lg font-bold">Kasir Belum Dibuka</h3>
-          <p className="mt-1 text-sm text-stone-600">Buka kasir dulu sebelum mulai jualan hari ini.</p>
+          <p className="mt-1 text-sm text-muted">Buka kasir dulu sebelum mulai jualan hari ini.</p>
         </div>
 
         <label htmlFor={cashierFieldId} className="mt-5 block text-sm font-semibold">
@@ -139,7 +135,7 @@ function ClosedShiftView() {
         <div className="mt-1">
           <CurrencyInput id={cashFieldId} value={openingCash} onChange={setOpeningCash} />
         </div>
-        <p className="mt-1 text-sm text-stone-600">Uang kembalian yang disiapkan sebelum jualan</p>
+        <p className="mt-1 text-sm text-muted">Uang kembalian yang disiapkan sebelum jualan</p>
 
         <button type="submit" disabled={isBusy || !cashier} className={`mt-5 ${PRIMARY_BUTTON}`}>
           {isBusy ? 'Membuka kasir...' : 'Buka Kasir Hari Ini'}
@@ -153,10 +149,10 @@ function ClosedShiftView() {
 
 function StatCard({ label, value, note }: { label: string; value: number; note?: string }) {
   return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-xs">
-      <p className="text-xs text-stone-600">{label}</p>
+    <div className="card p-3">
+      <p className="meta-text">{label}</p>
       <p className="mt-1 font-bold tabular-nums">{formatRupiah(value)}</p>
-      {note && <p className="mt-0.5 text-xs text-stone-600 tabular-nums">{note}</p>}
+      {note && <p className="mt-0.5 text-xs text-muted tabular-nums">{note}</p>}
     </div>
   );
 }
@@ -196,10 +192,10 @@ function CloseShiftSheet({ shift, closingCashExpected, onClose }: CloseShiftShee
   return (
     <Sheet title="Tutup Kasir & Hitung Laci" onClose={onClose}>
       <form onSubmit={handleSubmit}>
-        <div className="mt-3 rounded-xl border border-stone-200 bg-stone-100 p-3">
-          <p className="text-sm text-stone-600">Uang Tunai Seharusnya</p>
+        <div className="mt-3 rounded-xl border border-line bg-surface-muted p-3">
+          <p className="text-sm text-muted">Uang Tunai Seharusnya</p>
           <p className="text-xl font-bold tabular-nums">{formatRupiah(closingCashExpected)}</p>
-          <p className="text-xs text-stone-600">Modal awal + jual tunai − belanja dari laci</p>
+          <p className="text-xs text-muted">Modal awal + jual tunai − belanja dari laci</p>
         </div>
 
         <label htmlFor={cashFieldId} className="mt-4 block text-sm font-semibold">
@@ -216,7 +212,7 @@ function CloseShiftSheet({ shift, closingCashExpected, onClose }: CloseShiftShee
             }}
           />
         </div>
-        <p className="mt-1 text-sm text-stone-600">Hitung semua uang kertas dan koin di laci, lalu ketik jumlahnya.</p>
+        <p className="mt-1 text-sm text-muted">Hitung semua uang kertas dan koin di laci, lalu ketik jumlahnya.</p>
 
         {hasCounted && (
           <p role="status" className={`mt-3 rounded-xl border px-3 py-2 font-bold tabular-nums ${cashDiffStyle(diff)}`}>
@@ -225,7 +221,7 @@ function CloseShiftSheet({ shift, closingCashExpected, onClose }: CloseShiftShee
         )}
 
         <label htmlFor={notesFieldId} className="mt-4 block text-sm font-semibold">
-          Catatan <span className="font-normal text-stone-600">(boleh kosong)</span>
+          Catatan <span className="font-normal text-muted">(boleh kosong)</span>
         </label>
         <textarea
           id={notesFieldId}
@@ -274,10 +270,10 @@ function OpenShiftView({ shift }: { shift: Shift }) {
   }
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">Shift</h2>
+    <div className="page-shell">
+      <h2 className="page-title">Shift</h2>
 
-      <div className="mt-4 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700">
+      <div className="mt-4 flex items-center gap-3 rounded-2xl border border-success-border bg-success-soft p-4 text-success">
         <CircleCheck size={32} className="shrink-0" aria-hidden="true" />
         <div className="min-w-0">
           <h3 className="text-lg font-bold">Kasir Sedang Buka</h3>
@@ -298,10 +294,10 @@ function OpenShiftView({ shift }: { shift: Shift }) {
         <StatCard label="Belanja dari Laci" value={pengeluaranDariLaci} />
       </div>
 
-      <div className="mt-3 rounded-2xl border border-orange-200 bg-orange-50 p-4">
-        <p className="text-sm font-semibold text-stone-800">Uang Tunai Seharusnya</p>
-        <p className="mt-1 text-3xl font-bold tabular-nums text-stone-900">{formatRupiah(closingCashExpected)}</p>
-        <p className="mt-1 text-sm text-stone-600">Modal awal + jual tunai − belanja dari laci</p>
+      <div className="mt-3 rounded-2xl border border-brand-border bg-brand-soft p-4">
+        <p className="text-sm font-semibold text-ink">Uang Tunai Seharusnya</p>
+        <p className="mt-1 text-3xl font-bold tabular-nums text-ink">{formatRupiah(closingCashExpected)}</p>
+        <p className="mt-1 text-sm text-muted">Modal awal + jual tunai − belanja dari laci</p>
       </div>
 
       <button type="button" onClick={() => setIsCloseSheetOpen(true)} className={`mt-4 min-h-12 ${DANGER_BUTTON}`}>
@@ -326,9 +322,9 @@ export function ShiftPage() {
 
   if (openShiftRecord === undefined) {
     return (
-      <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-        <h2 className="text-2xl font-bold tracking-tight">Shift</h2>
-        <p className="mt-4 text-stone-600">Memuat...</p>
+      <div className="page-shell">
+        <h2 className="page-title">Shift</h2>
+        <p className="mt-4 text-muted">Memuat...</p>
       </div>
     );
   }

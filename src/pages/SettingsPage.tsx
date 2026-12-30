@@ -34,19 +34,17 @@ const NO_OUTBOX: TelegramOutboxItem[] = [];
 
 // Kelas dasar tidak memuat ukuran, lebar, atau padding. Varian di bawahnya menambahkan itu,
 // supaya tidak ada dua kelas yang saling bertabrakan (mis. px-4 dan px-2) pada satu elemen.
-const PRIMARY_BASE =
-  'rounded-xl bg-orange-700 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
-const PRIMARY_BUTTON = `min-h-12 w-full px-4 ${PRIMARY_BASE}`;
-const PRIMARY_BUTTON_SMALL = `min-h-11 w-full px-4 ${PRIMARY_BASE}`;
-const SECONDARY_BASE = 'rounded-xl bg-stone-100 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
-const SECONDARY_BUTTON = `min-h-11 px-4 ${SECONDARY_BASE}`;
-const DANGER_BUTTON = 'min-h-11 rounded-xl bg-red-600 px-4 font-semibold text-white hover:bg-red-700 disabled:opacity-50';
-const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
+const PRIMARY_BUTTON = 'btn btn-primary w-full min-h-12';
+const PRIMARY_BUTTON_SMALL = 'btn btn-primary w-full';
+const SECONDARY_BUTTON = 'btn btn-secondary';
+const PRIMARY_BASE = 'btn btn-primary';
+const SECONDARY_BASE = 'btn btn-secondary';
+const DANGER_BUTTON = 'btn btn-danger';
+const FIELD = 'field';
 const LABEL = 'block text-sm font-semibold';
-const HINT = 'mt-1 text-sm text-stone-600';
-const CARD = 'mt-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs';
-const GROUP = 'mt-5 text-sm font-bold text-stone-600';
+const HINT = 'mt-1 text-sm text-muted';
+const CARD = 'card mt-3';
+const GROUP = 'section-label mt-6';
 
 const ROLE_LABELS: Record<StaffRole, string> = { owner: 'Pemilik', cashier: 'Kasir' };
 const OJOL_APPS: { key: OjolChannel; label: string }[] = [
@@ -77,7 +75,7 @@ function describeError(error: unknown, fallback: string): string {
 function FormError({ message }: { message: string }) {
   if (message === '') return null;
   return (
-    <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+    <p role="alert" className="alert alert-danger mt-3">
       {message}
     </p>
   );
@@ -115,7 +113,7 @@ function ProfileCard() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Profil Toko">
-      <h3 className="font-bold">Profil Toko</h3>
+      <h3 className="section-title">Profil Toko</h3>
       <p className={HINT}>Nama, alamat, dan nomor ini tampil di struk pembeli.</p>
 
       <label htmlFor={ids.name} className={`mt-3 ${LABEL}`}>
@@ -132,7 +130,7 @@ function ProfileCard() {
       />
 
       <label htmlFor={ids.address} className={`mt-4 ${LABEL}`}>
-        Alamat <span className="font-normal text-stone-600">(boleh kosong)</span>
+        Alamat <span className="font-normal text-muted">(boleh kosong)</span>
       </label>
       <input
         id={ids.address}
@@ -146,7 +144,7 @@ function ProfileCard() {
       />
 
       <label htmlFor={ids.phone} className={`mt-4 ${LABEL}`}>
-        No. WhatsApp Toko <span className="font-normal text-stone-600">(boleh kosong)</span>
+        No. WhatsApp Toko <span className="font-normal text-muted">(boleh kosong)</span>
       </label>
       <input
         id={ids.phone}
@@ -216,7 +214,7 @@ function CommissionCard() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Potongan Komisi Ojol">
-      <h3 className="font-bold">Potongan Komisi Ojol (%)</h3>
+      <h3 className="section-title">Potongan Komisi Ojol (%)</h3>
       <p className={HINT}>
         Bagian yang diambil GoFood/GrabFood/ShopeeFood dari tiap pesanan. Isi 0 jika tidak ingin dihitung. Angka baru hanya
         berlaku untuk pesanan berikutnya.
@@ -228,7 +226,7 @@ function CommissionCard() {
             <label htmlFor={`${baseId}-${key}`} className="block text-sm font-semibold">
               {label}
             </label>
-            <div className="mt-1 flex min-h-12 items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 focus-within:border-orange-700 focus-within:ring-2 focus-within:ring-orange-200">
+            <div className="mt-1 flex min-h-12 items-center gap-1 rounded-xl border border-line-strong bg-surface px-3 transition-[border-color,box-shadow] duration-150 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-border">
               <input
                 id={`${baseId}-${key}`}
                 type="text"
@@ -238,7 +236,7 @@ function CommissionCard() {
                 autoComplete="off"
                 className="w-full min-w-0 bg-transparent py-2 text-lg font-bold tabular-nums outline-none"
               />
-              <span className="font-bold text-stone-500">%</span>
+              <span className="font-bold text-subtle">%</span>
             </div>
           </div>
         ))}
@@ -298,19 +296,19 @@ function QrisCard() {
 
   return (
     <section className={CARD} aria-label="QRIS Statis">
-      <h3 className="font-bold">QRIS Statis</h3>
+      <h3 className="section-title">QRIS Statis</h3>
       <p className={HINT}>Foto kode QRIS toko Anda. Gambar ini tampil besar saat pembeli memilih bayar QRIS.</p>
 
       {store.qris_image_data ? (
         <img
           src={store.qris_image_data}
           alt="Kode QRIS toko yang terpasang"
-          className="mx-auto mt-3 w-full max-w-60 rounded-xl border border-stone-200"
+          className="mx-auto mt-3 w-full max-w-60 rounded-xl border border-line"
         />
       ) : (
-        <div className="mt-3 rounded-xl border border-dashed border-stone-300 p-6 text-center">
-          <QrCode size={40} className="mx-auto text-stone-400" aria-hidden="true" />
-          <p className="mt-2 text-sm text-stone-600">Belum ada gambar QRIS</p>
+        <div className="mt-3 rounded-xl border border-dashed border-line-strong p-6 text-center">
+          <QrCode size={40} className="mx-auto text-faint" aria-hidden="true" />
+          <p className="mt-2 text-sm text-muted">Belum ada gambar QRIS</p>
         </div>
       )}
 
@@ -404,7 +402,7 @@ function ExtraSauceCard() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Saus Lebih">
-      <h3 className="font-bold">Saus Lebih</h3>
+      <h3 className="section-title">Saus Lebih</h3>
       <p className={HINT}>
         Stok yang berkurang tiap pembeli minta saus lebih hanya dari saus sambal atau saus tomat. Pilih "Tidak memotong
         stok" jika saus lebih hanya dicatat di struk.
@@ -449,7 +447,7 @@ function ExtraSauceCard() {
                 className={`tabular-nums ${FIELD}`}
               />
             </div>
-            <span className="shrink-0 text-sm text-stone-600">{selectedStock?.unit ?? ''}</span>
+            <span className="shrink-0 text-sm text-muted">{selectedStock?.unit ?? ''}</span>
           </div>
           <p className={HINT}>Boleh pecahan, misalnya 0,5 untuk setengah porsi atau 0,1 kg.</p>
         </>
@@ -525,29 +523,29 @@ function TelegramCard() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className={CARD} aria-label="Laporan Telegram">
-      <h3 className="font-bold">Laporan Telegram</h3>
+      <h3 className="section-title">Laporan Telegram</h3>
       <p className={HINT}>
         Setiap pembayaran selesai dan setiap pembatalan otomatis dikirim ke Telegram pribadi Pemilik, lengkap dengan
         rincian, nama kasir, HPP, untung, komisi, dan laba bersih.
       </p>
 
       {isLocalMode && (
-        <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+        <p className="alert alert-warning mt-3">
           Hubungkan toko ke akun cloud dulu agar laporan Telegram bisa dikirim otomatis.
         </p>
       )}
 
-      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 transition-colors duration-150 hover:bg-surface-muted">
         <input
           type="checkbox"
           checked={enabled}
           disabled={isLocalMode || isBusy}
           onChange={(event) => setEnabled(event.target.checked)}
-          className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+          className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
         />
         <span>
           <span className="block font-semibold">Kirim laporan otomatis</span>
-          <span className="block text-sm text-stone-600">Termasuk laporan pembatalan pesanan.</span>
+          <span className="block text-sm text-muted">Termasuk laporan pembatalan pesanan.</span>
         </span>
       </label>
 
@@ -571,14 +569,14 @@ function TelegramCard() {
       </p>
 
       {!isLocalMode && !canSend && (
-        <p className="mt-2 text-sm text-amber-800">Masuk dengan akun pemilik toko agar pengiriman laporan aktif.</p>
+        <p className="mt-2 text-sm text-warning">Masuk dengan akun pemilik toko agar pengiriman laporan aktif.</p>
       )}
       {(menunggu.length > 0 || pesanGagal !== null) && (
-        <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm">
-          {menunggu.length > 0 && <p className="font-semibold text-stone-800">{menunggu.length} laporan menunggu dikirim.</p>}
+        <div className="mt-3 rounded-xl border border-line bg-surface-muted px-3 py-2 text-sm">
+          {menunggu.length > 0 && <p className="font-semibold text-ink-soft">{menunggu.length} laporan menunggu dikirim.</p>}
           {pesanGagal !== null && (
             <>
-              <p className="font-semibold text-red-700">{gagal.length} laporan perlu diperiksa: {pesanGagal}</p>
+              <p className="font-semibold text-danger">{gagal.length} laporan perlu diperiksa: {pesanGagal}</p>
               <button type="button" onClick={() => void handleRetry()} disabled={isBusy} className={`mt-2 ${SECONDARY_BUTTON}`}>
                 Coba Kirim Ulang
               </button>
@@ -666,13 +664,13 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
             {(['cashier', 'owner'] as const).map((option) => (
               <label
                 key={option}
-                className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 focus-within:ring-2 focus-within:ring-orange-700 focus-within:ring-offset-2 ${
-                  role === option ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white'
+                className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 ${
+                  role === option ? 'border-brand bg-brand-soft' : 'border-line bg-surface'
                 }`}
               >
                 <input type="radio" name="staff-role" className="sr-only" checked={role === option} onChange={() => setRole(option)} />
                 <span className="font-semibold">{ROLE_LABELS[option]}</span>
-                <span className="text-xs text-stone-600">
+                <span className="text-xs text-muted">
                   {option === 'owner' ? 'Bisa buka Stok, Laporan, Pengaturan' : 'Hanya Kasir, Shift, Belanja'}
                 </span>
               </label>
@@ -710,16 +708,16 @@ function StaffFormSheet({ staff, onClose }: { staff: StaffPin | null; onClose: (
         />
 
         {staff && (
-          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 transition-colors duration-150 hover:bg-surface-muted">
             <input
               type="checkbox"
               checked={isActive}
               onChange={(event) => setIsActive(event.target.checked)}
-              className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+              className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
             />
             <span>
               <span className="block font-semibold">Staf masih aktif</span>
-              <span className="block text-sm text-stone-600">Hilangkan centang untuk menonaktifkan. PIN-nya tidak bisa dipakai lagi.</span>
+              <span className="block text-sm text-muted">Hilangkan centang untuk menonaktifkan. PIN-nya tidak bisa dipakai lagi.</span>
             </span>
           </label>
         )}
@@ -752,21 +750,21 @@ function StaffCard() {
 
   return (
     <section className={CARD} aria-label="Staf & PIN">
-      <h3 className="font-bold">Staf &amp; PIN</h3>
+      <h3 className="section-title">Staf &amp; PIN</h3>
       <p className={HINT}>PIN Pemilik membuka Stok, Laporan, dan Pengaturan. PIN Kasir dipakai saat ganti kasir.</p>
 
-      <ul className="mt-2 divide-y divide-stone-200">
+      <ul className="mt-2 divide-y divide-line">
         {sorted.map((member) => (
           <li key={member.id} className={`flex items-center justify-between gap-2 py-3 ${member.is_active ? '' : 'opacity-60'}`}>
             <div className="min-w-0">
               <p className="font-semibold break-words">{member.name}</p>
               <div className="mt-1 flex flex-wrap items-center gap-1 text-xs font-semibold">
-                <span className="rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-stone-700">{ROLE_LABELS[member.role]}</span>
+                <span className="rounded-full border border-line bg-surface-muted px-2 py-0.5 text-ink-muted">{ROLE_LABELS[member.role]}</span>
                 {member.is_active && member.must_change_pin && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">PIN bawaan</span>
+                  <span className="rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-warning">PIN bawaan</span>
                 )}
                 {!member.is_active && (
-                  <span className="rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-stone-700">Nonaktif</span>
+                  <span className="rounded-full border border-line bg-surface-muted px-2 py-0.5 text-ink-muted">Nonaktif</span>
                 )}
               </div>
             </div>
@@ -861,7 +859,7 @@ function CloudCard() {
   if (isLocalMode) {
     return (
       <section className={CARD} aria-label="Akun Cloud">
-        <h3 className="font-bold">Akun Cloud</h3>
+        <h3 className="section-title">Akun Cloud</h3>
         {!isCloudConfigured ? (
           <p className={HINT}>
             Toko ini memakai Mode Lokal: data hanya tersimpan di HP ini. Aplikasi ini belum disetel alamat server cloud, jadi
@@ -874,7 +872,7 @@ function CloudCard() {
               di server dan tidak hilang kalau HP rusak. Semua menu, stok, dan riwayat pesanan yang ada sekarang ikut dikirim.
             </p>
             {isFormOpen ? (
-              <div className="mt-3 rounded-xl border border-stone-200 p-3">
+              <div className="mt-3 rounded-xl border border-line p-3">
                 <CloudAuthForm
                   initialMode="signup"
                   onAuthenticated={handleConnect}
@@ -899,30 +897,30 @@ function CloudCard() {
   const canSyncNow = syncStatus === 'pending' || syncStatus === 'error' || syncStatus === 'synced';
   const statusStyle =
     syncStatus === 'synced'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? 'border-success-border bg-success-soft text-success'
       : syncStatus === 'syncing' || syncStatus === 'checking'
-        ? 'border-stone-200 bg-stone-100 text-stone-700'
-        : 'border-amber-200 bg-amber-50 text-amber-800';
+        ? 'border-line bg-surface-muted text-muted'
+        : 'border-warning-border bg-warning-soft text-warning';
 
   return (
     <section className={CARD} aria-label="Akun Cloud">
-      <h3 className="font-bold">Akun Cloud</h3>
+      <h3 className="section-title">Akun Cloud</h3>
       <p className={HINT}>Toko ini terhubung ke akun cloud. Data dikirim otomatis tiap kali ada internet.</p>
 
-      {cloudUser?.email && <p className="mt-2 text-sm break-all text-stone-800">Akun: {cloudUser.email}</p>}
+      {cloudUser?.email && <p className="mt-2 text-sm break-all text-ink-soft">Akun: {cloudUser.email}</p>}
       <p role="status" className={`mt-2 rounded-xl border px-3 py-2 text-sm font-semibold ${statusStyle}`}>
         {SYNC_STATUS_TEXT[syncStatus]}
         {pendingSyncCount > 0 && syncStatus !== 'synced' && <span className="tabular-nums"> ({pendingSyncCount} data antre)</span>}
       </p>
       {syncStatus === 'error' && syncError && <FormError message={syncError} />}
       {!needsLogin && isCloudConfigured && (
-        <a href={PASSWORD_RESET_PATH} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-orange-700 underline">
+        <a href={PASSWORD_RESET_PATH} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-brand underline">
           Lupa kata sandi akun toko?
         </a>
       )}
 
       {loggingOut ? <p role="status" className={HINT}>Sedang keluar dari akun di HP ini...</p> : needsLogin ? (
-        <div className="mt-3 rounded-xl border border-stone-200 p-3">
+        <div className="mt-3 rounded-xl border border-line p-3">
           <p className="text-sm font-semibold">Masuk lagi dengan email pemilik toko ini</p>
           <CloudAuthForm
             initialMode="signin"
@@ -941,7 +939,7 @@ function CloudCard() {
 
       {!needsLogin && (
         confirmLogout ? (
-          <div role="alertdialog" aria-label="Konfirmasi keluar akun" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <div role="alertdialog" aria-label="Konfirmasi keluar akun" className="mt-3 rounded-xl border border-warning-border bg-warning-soft p-3">
             <p className="font-semibold">Keluar dari {store.name} di HP ini?</p>
             <p className="mt-1 text-sm">Salinan data toko di HP ini akan dihapus. Data yang sudah tersinkron tetap ada di cloud dan bisa dibuka lagi dengan akun yang sama. Keranjang yang belum dibayar tidak disimpan. Perangkat lain tetap masuk.</p>
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1029,7 +1027,7 @@ function BackupCard() {
 
   return (
     <section className={CARD} aria-label="Cadangan Data">
-      <h3 className="font-bold">Cadangan Data</h3>
+      <h3 className="section-title">Cadangan Data</h3>
       <p className={HINT}>
         File cadangan berisi semua data toko: menu, stok, pesanan, belanja, dan PIN (dalam bentuk teracak). Simpan di tempat
         aman di luar HP ini.
@@ -1063,9 +1061,9 @@ function BackupCard() {
       )}
 
       {pending && (
-        <div role="alertdialog" aria-label="Konfirmasi pulihkan data" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3">
-          <p className="font-bold text-red-700">Semua data di HP ini akan diganti</p>
-          <p className="mt-1 text-sm text-stone-800">
+        <div role="alertdialog" aria-label="Konfirmasi pulihkan data" className="mt-3 rounded-xl border border-danger-border bg-danger-soft p-3">
+          <p className="font-bold text-danger">Semua data di HP ini akan diganti</p>
+          <p className="mt-1 text-sm text-ink-soft">
             Isi file cadangan{pending.exported_at !== '' ? ` tanggal ${formatTanggal(pending.exported_at)}` : ''}:{' '}
             {pending.tables.menu_items.length} menu, {pending.tables.orders.length} pesanan, {pending.tables.expenses.length}{' '}
             belanja. Data yang ada sekarang akan hilang dan tidak bisa dikembalikan.
@@ -1093,8 +1091,8 @@ export function SettingsPage() {
   const { store } = useSession();
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">Pengaturan</h2>
+    <div className="page-shell">
+      <h2 className="page-title">Pengaturan</h2>
       {/* key = id toko: setelah data dipulihkan dari cadangan, formulir diisi ulang dari toko yang baru. */}
       <h3 className={GROUP}>Toko</h3>
       <ProfileCard key={`profile-${store.id}`} />

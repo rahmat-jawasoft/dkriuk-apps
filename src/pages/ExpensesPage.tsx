@@ -18,36 +18,33 @@ const CATEGORIES: { key: ExpenseCategory; label: string; hint: string; badge: st
     key: 'bahan_baku',
     label: 'Belanja Bahan Baku',
     hint: 'Ayam, tepung, minyak, sambal, kemasan',
-    badge: 'bg-orange-50 text-orange-800 border-orange-200',
+    badge: 'bg-brand-soft text-brand-ink border-brand-border',
   },
   {
     key: 'operasional',
     label: 'Operasional',
     hint: 'Gas, listrik, sewa tempat, parkir',
-    badge: 'bg-stone-100 text-stone-700 border-stone-200',
+    badge: 'bg-surface-muted text-ink-muted border-line',
   },
   {
     key: 'gaji',
     label: 'Gaji',
     hint: 'Upah karyawan atau kasir',
-    badge: 'bg-stone-100 text-stone-700 border-stone-200',
+    badge: 'bg-surface-muted text-ink-muted border-line',
   },
   {
     key: 'lainnya',
     label: 'Lainnya',
     hint: 'Pengeluaran lain di luar tiga jenis di atas',
-    badge: 'bg-stone-100 text-stone-700 border-stone-200',
+    badge: 'bg-surface-muted text-ink-muted border-line',
   },
 ];
 
 const CATEGORY_BY_KEY = new Map(CATEGORIES.map((category) => [category.key, category]));
 
-const PRIMARY_BUTTON =
-  'min-h-12 w-full rounded-xl bg-orange-700 px-4 font-semibold text-white transition hover:bg-orange-800 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100';
-const SECONDARY_BUTTON =
-  'min-h-11 w-full rounded-xl bg-stone-100 px-4 font-medium text-stone-800 hover:bg-stone-200 disabled:opacity-50';
-const FIELD =
-  'min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-base text-stone-900 outline-none focus:border-orange-700 focus:ring-2 focus:ring-orange-200';
+const PRIMARY_BUTTON = 'btn btn-primary w-full min-h-12';
+const SECONDARY_BUTTON = 'btn btn-secondary w-full';
+const FIELD = 'field';
 
 interface ExpenseFormSheetProps {
   hasOpenShift: boolean;
@@ -119,8 +116,8 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
               return (
                 <label
                   key={item.key}
-                  className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2 ${
-                    isSelected ? 'border-orange-700 bg-orange-50' : 'border-stone-200 bg-white'
+                  className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2 transition-[background-color,border-color,transform] duration-150 active:scale-[0.99] ${
+                    isSelected ? 'border-brand bg-brand-soft' : 'border-line bg-surface'
                   }`}
                 >
                   <input
@@ -129,11 +126,11 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
                     value={item.key}
                     checked={isSelected}
                     onChange={() => setCategory(item.key)}
-                    className="h-5 w-5 shrink-0 accent-orange-700"
+                    className="h-5 w-5 shrink-0 accent-brand"
                   />
                   <span className="min-w-0">
                     <span className="block font-semibold">{item.label}</span>
-                    <span className="block text-sm text-stone-600">{item.hint}</span>
+                    <span className="block text-sm text-muted">{item.hint}</span>
                   </span>
                 </label>
               );
@@ -150,8 +147,8 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
 
         <label
           htmlFor={drawerFieldId}
-          className={`mt-4 flex items-start gap-3 rounded-xl border border-stone-200 p-3 ${
-            hasOpenShift ? 'cursor-pointer' : 'bg-stone-100'
+          className={`mt-4 flex items-start gap-3 rounded-xl border border-line p-3 transition-colors duration-150 ${
+            hasOpenShift ? 'cursor-pointer bg-surface' : 'bg-surface-muted'
           }`}
         >
           <input
@@ -160,11 +157,11 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
             checked={hasOpenShift && paidFromDrawer}
             disabled={!hasOpenShift}
             onChange={(event) => setPaidFromDrawer(event.target.checked)}
-            className="mt-0.5 h-6 w-6 shrink-0 accent-orange-700"
+            className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
           />
           <span className="min-w-0">
             <span className="block font-semibold">Ambil Uang dari Laci Kasir</span>
-            <span className="block text-sm text-stone-600">
+            <span className="block text-sm text-muted">
               {hasOpenShift
                 ? 'Centang jika bayar pakai uang laci jualan hari ini'
                 : 'Kasir belum dibuka, jadi belanja ini dicatat bukan dari uang laci.'}
@@ -188,7 +185,7 @@ function ExpenseFormSheet({ hasOpenShift, onClose }: ExpenseFormSheetProps) {
 function ExpenseCard({ expense }: { expense: Expense }) {
   const category = CATEGORY_BY_KEY.get(expense.category);
   return (
-    <li className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+    <li className="card">
       <div className="flex items-start justify-between gap-3">
         <p className="min-w-0 font-semibold break-words">{expense.title}</p>
         <p className="shrink-0 font-bold tabular-nums">{formatRupiah(expense.amount)}</p>
@@ -198,12 +195,12 @@ function ExpenseCard({ expense }: { expense: Expense }) {
           {category?.label ?? expense.category}
         </span>
         {expense.paid_from_drawer && (
-          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+          <span className="rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
             Dari laci kasir
           </span>
         )}
       </div>
-      <p className="mt-2 text-xs text-stone-600">
+      <p className="mt-2 text-xs text-muted">
         {formatTanggal(expense.created_at)} • {expense.created_by}
       </p>
     </li>
@@ -246,28 +243,23 @@ export function ExpensesPage() {
   })).filter((category) => category.total > 0);
 
   return (
-    <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
-      <h2 className="text-2xl font-bold tracking-tight">Belanja</h2>
+    <div className="page-shell-with-fab">
+      <h2 className="page-title">Belanja</h2>
 
-      <button type="button" onClick={() => setIsFormOpen(true)} className={`mt-4 flex items-center justify-center gap-2 ${PRIMARY_BUTTON}`}>
-        <Plus size={20} aria-hidden="true" />
-        Catat Belanja / Pengeluaran
-      </button>
-
-      <section className="mt-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs" aria-label="Ringkasan belanja hari ini">
-        <p className="text-sm text-stone-600">Total Belanja Hari Ini</p>
+      <section className="card mt-4" aria-label="Ringkasan belanja hari ini">
+        <p className="text-sm text-muted">Total Belanja Hari Ini</p>
         <p className="mt-1 text-2xl font-bold tabular-nums">{formatRupiah(total)}</p>
         {totalByCategory.length > 0 && (
-          <dl className="mt-3 space-y-1 border-t border-stone-200 pt-3 text-sm">
+          <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
             {totalByCategory.map((category) => (
               <div key={category.key} className="flex justify-between gap-3">
-                <dt className="text-stone-600">{category.label}</dt>
+                <dt className="text-muted">{category.label}</dt>
                 <dd className="font-bold tabular-nums">{formatRupiah(category.total)}</dd>
               </div>
             ))}
             {totalFromDrawer > 0 && (
-              <div className="flex justify-between gap-3 border-t border-stone-200 pt-2">
-                <dt className="text-stone-600">Diambil dari laci kasir</dt>
+              <div className="flex justify-between gap-3 border-t border-line pt-2">
+                <dt className="text-muted">Diambil dari laci kasir</dt>
                 <dd className="font-bold tabular-nums">{formatRupiah(totalFromDrawer)}</dd>
               </div>
             )}
@@ -295,6 +287,18 @@ export function ExpensesPage() {
           ))}
         </ul>
       )}
+
+      {/* Aksi utama di thumb zone: selalu terjangkau jempol di atas menu bawah. */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-lg justify-end px-4">
+        <button
+          type="button"
+          onClick={() => setIsFormOpen(true)}
+          className="btn btn-primary pointer-events-auto min-h-12 rounded-full px-5 shadow-lg"
+        >
+          <Plus size={20} aria-hidden="true" />
+          Catat Belanja
+        </button>
+      </div>
 
       {isFormOpen && <ExpenseFormSheet hasOpenShift={openShift != null} onClose={() => setIsFormOpen(false)} />}
     </div>

@@ -1,3 +1,4 @@
+import { CircleAlert, CircleCheck } from 'lucide-react';
 import {
   createContext,
   useCallback,
@@ -24,8 +25,8 @@ interface ToastContextValue {
 const TOAST_DURATION_MS = 2500;
 
 const TOAST_STYLES: Record<ToastType, string> = {
-  success: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  error: 'bg-red-50 text-red-700 border-red-200',
+  success: 'alert-success',
+  error: 'alert-danger',
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -48,13 +49,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div className="pointer-events-none fixed inset-x-0 top-16 z-[60] flex justify-center px-4 sm:top-4">
-        <div className="w-full max-w-lg" role="status" aria-live="polite">
+        <div
+          className="w-full max-w-lg"
+          role={toast?.type === 'error' ? 'alert' : 'status'}
+          aria-live={toast?.type === 'error' ? 'assertive' : 'polite'}
+        >
           {toast && (
             <div
               key={toast.id}
-              className={`rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg ${TOAST_STYLES[toast.type]}`}
+              className={`animate-toast-in flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg ${TOAST_STYLES[toast.type]}`}
             >
-              {toast.message}
+              {toast.type === 'success' ? (
+                <CircleCheck size={18} className="animate-pop shrink-0" aria-hidden="true" />
+              ) : (
+                <CircleAlert size={18} className="animate-pop shrink-0" aria-hidden="true" />
+              )}
+              <span className="min-w-0">{toast.message}</span>
             </div>
           )}
         </div>
