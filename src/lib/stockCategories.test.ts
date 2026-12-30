@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { StockItem } from '../types/models';
-import { groupStockItems, isExtraSauceStock, normalizeStockCategory, UNCATEGORIZED_STOCK } from './stockCategories';
+import {
+  groupStockItems,
+  isChickenStock,
+  isExtraSauceStock,
+  normalizeStockCategory,
+  UNCATEGORIZED_STOCK,
+  usesRawReadyStock,
+} from './stockCategories';
 
 const item = (name: string, category_name?: string | null, is_active = true): StockItem => ({
   id: name, store_id: 'store', name, unit: 'pcs', current_qty: 10, min_alert_qty: 1,
@@ -22,6 +29,15 @@ describe('kategori bahan stok', () => {
     expect(isExtraSauceStock({ name: 'Saos Tomat Sachet' })).toBe(true);
     expect(isExtraSauceStock({ name: 'Potongan Ayam' })).toBe(false);
     expect(isExtraSauceStock({ name: 'Tomat Segar' })).toBe(false);
+  });
+
+  it('hanya stok ayam non-kemasan yang memakai stok mentah dan siap jual', () => {
+    expect(isChickenStock({ name: 'Potongan Ayam', category_name: 'Bahan Baku' })).toBe(true);
+    expect(isChickenStock({ name: 'Dada', category_name: 'Ayam Hot' })).toBe(true);
+    expect(isChickenStock({ name: 'Tepung Bumbu', category_name: 'Bumbu' })).toBe(false);
+    expect(usesRawReadyStock({ name: 'Potongan Ayam', category_name: 'Bahan Baku' })).toBe(true);
+    expect(usesRawReadyStock({ name: 'Ayam Krispi', category_name: 'Bahan Baku', is_packaging: true })).toBe(false);
+    expect(usesRawReadyStock({ name: 'Tepung Bumbu', category_name: 'Bumbu' })).toBe(false);
   });
 
   it('bahan lama dan tanpa kategori tetap tersedia; kelompoknya terakhir', () => {

@@ -36,7 +36,12 @@ import type {
   Store,
   SyncQueueItem,
 } from '../types/models';
-import { isExtraSauceStock, normalizeStockCategory, STOCK_CATEGORY_MAX_LENGTH } from '../lib/stockCategories';
+import {
+  isExtraSauceStock,
+  normalizeStockCategory,
+  STOCK_CATEGORY_MAX_LENGTH,
+  usesRawReadyStock,
+} from '../lib/stockCategories';
 import { buildTelegramOutboxItem, isTelegramConfigured } from '../lib/telegram';
 import { db } from './dexie';
 
@@ -569,19 +574,21 @@ function withStockQty(stock: StockItem, field: StockQtyField, qty: number): Stoc
 
 /**
  * Restock (menambah `addQty`) atau Penyesuaian Stok (menambah/mengurangi sesuai `deltaQty`;
- * positif menambah, negatif mengurangi). Restock menambah stok mentah (atau stok kemasan untuk kemasan);
- * Penyesuaian bisa memilih stok mentah atau siap jual. Mencatat satu StockMovement dalam satu transaksi.
- * Penyesuaian 0 tidak mencatat apa pun.
+ * positif menambah, negatif mengurangi). Hanya ayam yang punya stok mentah dan siap jual terpisah:
+ * restock ayam menambah stok mentah, penyesuaian bisa memilih stok mentah atau siap jual.
+ * Bahan lain dan kemasan langsung memakai stok siap jual (current_qty). Mencatat satu StockMovement
+ * dalam satu transaksi. Penyesuaian 0 tidak mencatat apa pun.
  */
 export async function adjustStock(input: AdjustStockInput): Promise<StockItem> {
   return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
     const stock = await db.stock_items.get(input.stockItemId);
     if (!stock || stock.is_deleted === true) throw new ActionError('STOK_TIDAK_DITEMUKAN');
-    const isPackaging = stock.is_packaging === true;
-    const field: StockQtyField =
-      input.reason === 'restock'
-        ? isPackaging ? 'ready' : 'raw'
-        : isPackaging ? 'ready' : input.stockField ?? 'raw';
+    const splitStock = usesRawReadyStock(stock);
+    const field: StockQtyField = !splitStock
+      ? 'ready'
+      : input.reason === 'restock'
+        ? 'raw'
+        : input.stockField ?? 'raw';
 
     let delta: number;
     if (input.reason === 'restock') {
@@ -627,7 +634,7 @@ export interface SaveStockItemInput {
   categoryName?: string | null; // undefined saat edit: pertahankan nilai sebelumnya
   unit: string;
   minAlertQty: number;
-  /** Hanya untuk bahan baru; masuk ke stok mentah (atau stok kemasan untuk kemasan), dicatat sebagai "Stok awal". */
+  /** Hanya untuk bahan baru; ayam masuk ke stok mentah, bahan lain ke stok siap jual, dicatat sebagai "Stok awal". */
   initialQty?: number;
   isActive?: boolean;
   /** true untuk kemasan/plastik yang dipilih kasir saat checkout. undefined saat edit: pertahankan nilai sebelumnya. */
@@ -654,13 +661,28 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
         throw new ActionError('STOK_TIDAK_DITEMUKAN');
       }
       const isPackaging = input.isPackaging ?? existing.is_packaging ?? false;
+      const nextCategory = input.categoryName === undefined ? existing.category_name ?? null : category;
+      const wasSplit = usesRawReadyStock(existing);
+      const nextSplit = usesRawReadyStock({ ...existing, name, category_name: nextCategory, is_packaging: isPackaging });
+      let currentQty = existing.current_qty;
+      let rawQty = existing.raw_qty ?? 0;
+      if (wasSplit !== nextSplit) {
+        if (nextSplit) {
+          rawQty = roundQty(rawQty + currentQty);
+          currentQty = 0;
+        } else {
+          currentQty = roundQty(currentQty + rawQty);
+          rawQty = 0;
+        }
+      }
       const updated: StockItem = {
         ...existing,
-        raw_qty: existing.raw_qty ?? 0,
+        current_qty: currentQty,
+        raw_qty: rawQty,
         stock_type: existing.stock_type ?? 'raw',
         production_inputs: existing.production_inputs ?? [],
         name,
-        category_name: input.categoryName === undefined ? existing.category_name ?? null : category,
+        category_name: nextCategory,
         unit,
         min_alert_qty: roundQty(input.minAlertQty),
         is_active: input.isActive ?? existing.is_active,
@@ -669,18 +691,30 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
       };
       await db.stock_items.put(updated);
       await enqueueSync('stock_items', updated);
+      if (wasSplit !== nextSplit) {
+        // Samakan kolom mutasi lama dengan kolom stok yang sekarang dipakai bahan ini.
+        const field: StockQtyField = nextSplit ? 'raw' : 'ready';
+        const movements = await db.stock_movements.where('stock_item_id').equals(existing.id).toArray();
+        for (const movement of movements) {
+          if (movement.stock_field === field) continue;
+          const changed: StockMovement = { ...movement, stock_field: field, updated_at: now };
+          await db.stock_movements.put(changed);
+          await enqueueSync('stock_movements', changed);
+        }
+      }
       return updated;
     }
 
     const isPackaging = input.isPackaging ?? false;
+    const splitStock = usesRawReadyStock({ name, category_name: category, is_packaging: isPackaging });
     const created: StockItem = {
       id: crypto.randomUUID(),
       store_id: input.storeId,
       name,
       category_name: category,
       unit,
-      current_qty: isPackaging ? roundQty(initialQty) : 0,
-      raw_qty: isPackaging ? 0 : roundQty(initialQty),
+      current_qty: splitStock ? 0 : roundQty(initialQty),
+      raw_qty: splitStock ? roundQty(initialQty) : 0,
       min_alert_qty: roundQty(input.minAlertQty),
       stock_type: 'raw',
       production_inputs: [],
@@ -698,7 +732,7 @@ export async function saveStockItem(input: SaveStockItemInput): Promise<StockIte
         stock_item_id: created.id,
         delta_qty: roundQty(initialQty),
         reason: 'restock',
-        stock_field: isPackaging ? 'ready' : 'raw',
+        stock_field: splitStock ? 'raw' : 'ready',
         note: 'Stok awal',
         created_at: now,
         updated_at: now,
@@ -729,7 +763,7 @@ export async function markStockReady(input: MarkStockReadyInput): Promise<StockI
   return db.transaction('rw', [db.stock_items, db.stock_movements, db.sync_queue], async () => {
     const stock = await db.stock_items.get(input.stockItemId);
     if (!stock || stock.is_deleted === true) throw new ActionError('STOK_TIDAK_DITEMUKAN');
-    if (stock.is_packaging === true) throw new ActionError('STOK_TIDAK_BISA_SIAP_JUAL');
+    if (!usesRawReadyStock(stock)) throw new ActionError('STOK_TIDAK_BISA_SIAP_JUAL');
     const rawQty = stock.raw_qty ?? 0;
     if (rawQty + 1e-9 < qty) throw new ActionError('STOK_TIDAK_CUKUP');
 

@@ -119,6 +119,7 @@ describe('upgrade stok mentah dan siap jual', () => {
         id: 'ayam',
         store_id: 'toko-1',
         name: 'Dada Ori',
+        category_name: 'Ayam Ori',
         unit: 'potong',
         current_qty: 20,
         min_alert_qty: 5,
@@ -270,7 +271,7 @@ describe('upgrade stok ayam siap jual menjadi stok mentah', () => {
     expect((await db.stock_items.get('ayam'))?.updated_at).not.toBe(NOW);
     expect(await db.stock_items.get('ayam-terhapus')).toMatchObject({ current_qty: 5, raw_qty: 0 });
     expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0 });
-    expect(await db.stock_items.get('tepung')).toMatchObject({ current_qty: 4, raw_qty: 1 });
+    expect(await db.stock_items.get('tepung')).toMatchObject({ current_qty: 5, raw_qty: 0 });
 
     const movements = await db.stock_movements.where('stock_item_id').equals('ayam').toArray();
     expect(movements).toHaveLength(2);
@@ -285,7 +286,10 @@ describe('upgrade stok ayam siap jual menjadi stok mentah', () => {
       note: 'Dipindahkan ke stok mentah',
     });
     const queue = await db.sync_queue.toArray();
-    expect(queue.filter((item) => item.table_name === 'stock_items').map((item) => item.record_id)).toEqual(['ayam']);
+    expect(queue.filter((item) => item.table_name === 'stock_items').map((item) => item.record_id)).toEqual([
+      'ayam',
+      'tepung',
+    ]);
     expect(queue.filter((item) => item.table_name === 'stock_movements')).toHaveLength(2);
 
     await db.close();
@@ -384,6 +388,91 @@ describe('upgrade stok ayam berdasarkan kategori', () => {
     expect(await db.stock_movements.where('stock_item_id').equals('dada').count()).toBe(2);
     expect(await db.stock_movements.where('stock_item_id').equals('paha').count()).toBe(2);
     expect(await db.stock_movements.where('stock_item_id').equals('saus').count()).toBe(0);
+  });
+});
+
+describe('upgrade stok non-ayam menjadi satu stok siap jual', () => {
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  it('menggabungkan raw_qty ke current_qty, menandai mutasi siap jual, dan mengantrekan sync', async () => {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(12).stores({
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+      sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
+    });
+    await lama.open();
+    await lama.table('stock_items').bulkAdd([
+      {
+        id: 'tepung',
+        store_id: 'toko-1',
+        name: 'Tepung Bumbu',
+        category_name: 'Bumbu',
+        unit: 'kg',
+        current_qty: 4,
+        raw_qty: 1,
+        min_alert_qty: 1,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+      {
+        id: 'dada',
+        store_id: 'toko-1',
+        name: 'Dada',
+        category_name: 'Ayam Hot',
+        unit: 'potong',
+        current_qty: 2,
+        raw_qty: 8,
+        min_alert_qty: 1,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.table('stock_movements').bulkAdd([
+      {
+        id: 'm-tepung',
+        store_id: 'toko-1',
+        stock_item_id: 'tepung',
+        delta_qty: 5,
+        reason: 'restock',
+        stock_field: 'raw',
+        note: 'Stok awal',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: 'm-dada',
+        store_id: 'toko-1',
+        stock_item_id: 'dada',
+        delta_qty: 8,
+        reason: 'restock',
+        stock_field: 'raw',
+        note: 'Stok awal',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.close();
+
+    await db.open();
+
+    expect(await db.stock_items.get('tepung')).toMatchObject({ current_qty: 5, raw_qty: 0 });
+    expect((await db.stock_movements.get('m-tepung'))?.stock_field).toBe('ready');
+    expect(await db.stock_items.get('dada')).toMatchObject({ current_qty: 2, raw_qty: 8 });
+    expect((await db.stock_movements.get('m-dada'))?.stock_field).toBe('raw');
+    const queue = await db.sync_queue.toArray();
+    expect(queue.filter((item) => item.table_name === 'stock_items').map((item) => item.record_id)).toEqual(['tepung']);
+    expect(queue.filter((item) => item.table_name === 'stock_movements').map((item) => item.record_id)).toEqual(['m-tepung']);
   });
 });
 

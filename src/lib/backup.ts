@@ -1,20 +1,29 @@
 import { db } from '../db/dexie';
-import type { SyncQueueItem } from '../types/models';
+import type { StockItem, SyncQueueItem } from '../types/models';
+import { roundQty } from './calculations';
 import { localDateKey } from './format';
-import { normalizeStockCategory } from './stockCategories';
+import { normalizeStockCategory, usesRawReadyStock } from './stockCategories';
 
 /** Cadangan lama tidak punya is_packaging/is_deleted/raw_qty; normalisasi saat dipulihkan. */
 function migrasiStokLama(row: BackupRecord): BackupRecord {
   const penandaKemasan = row.is_packaging !== undefined
     ? row.is_packaging
     : normalizeStockCategory(typeof row.category_name === 'string' ? row.category_name : null)?.toLocaleLowerCase('id') === 'kemasan';
-  const legacyReady = penandaKemasan === true || row.stock_type === 'finished';
+  const splitStock = usesRawReadyStock({
+    name: typeof row.name === 'string' ? row.name : '',
+    category_name: typeof row.category_name === 'string' ? row.category_name : null,
+    is_packaging: penandaKemasan === true,
+  });
   let currentQty = typeof row.current_qty === 'number' ? row.current_qty : 0;
   let rawQty = typeof row.raw_qty === 'number' ? row.raw_qty : null;
   if (rawQty === null) {
-    // Data lama non-kemasan yang belum 'finished' adalah stok mentah: pindahkan jumlahnya ke raw_qty.
-    rawQty = legacyReady ? 0 : currentQty;
-    if (!legacyReady) currentQty = 0;
+    // Data lama: hanya ayam yang masuk stok mentah; bahan lain dan kemasan langsung siap jual.
+    rawQty = splitStock ? currentQty : 0;
+    if (splitStock) currentQty = 0;
+  } else if (!splitStock && rawQty > 0) {
+    // Cadangan dari masa semua bahan punya stok mentah: gabungkan kembali ke stok siap jual.
+    currentQty = roundQty(currentQty + rawQty);
+    rawQty = 0;
   }
   return {
     ...row,
@@ -27,10 +36,13 @@ function migrasiStokLama(row: BackupRecord): BackupRecord {
   };
 }
 
-/** Mutasi lama belum punya stock_field; tentukan dari jenis bahan asalnya. */
+/** Mutasi lama belum punya stock_field; bahan non-ayam selalu memakai kolom siap jual. */
 function migrasiMutasiLama(row: BackupRecord, stockById: ReadonlyMap<string, BackupRecord>): BackupRecord {
-  if (row.stock_field === 'raw' || row.stock_field === 'ready') return row;
   const stock = stockById.get(String(row.stock_item_id));
+  if (stock && !usesRawReadyStock(stock as unknown as Pick<StockItem, 'name' | 'category_name' | 'is_packaging'>)) {
+    return { ...row, stock_field: 'ready' };
+  }
+  if (row.stock_field === 'raw' || row.stock_field === 'ready') return row;
   const legacyReady = stock?.is_packaging === true || stock?.stock_type === 'finished';
   return { ...row, stock_field: legacyReady ? 'ready' : 'raw' };
 }

@@ -42,9 +42,11 @@ import {
 import {
   DEFAULT_STOCK_CATEGORIES,
   groupStockItems,
+  isChickenStock,
   normalizeStockCategory,
   STOCK_CATEGORY_MAX_LENGTH,
   UNCATEGORIZED_STOCK,
+  usesRawReadyStock,
 } from '../lib/stockCategories';
 import type { Category, MenuItem, MenuStockLink, StockItem, StockMovement, StockQtyField } from '../types/models';
 
@@ -146,7 +148,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   INVALID_STOCK_CATEGORY: `Nama kategori bahan maksimal ${STOCK_CATEGORY_MAX_LENGTH} karakter.`,
   KATEGORI_TIDAK_DITEMUKAN: 'Pilih kategori dulu.',
   MENU_TIDAK_DITEMUKAN: 'Menu tidak ditemukan.',
-  STOK_TIDAK_BISA_SIAP_JUAL: 'Kemasan tidak bisa ditandai siap jual.',
+  STOK_TIDAK_BISA_SIAP_JUAL: 'Hanya stok ayam yang bisa ditandai siap jual.',
 };
 
 function describeError(error: unknown, fallback: string): string {
@@ -919,6 +921,7 @@ function StockFormSheet({
   const [isBusy, setIsBusy] = useState(false);
 
   const units = STOCK_UNITS.includes(unit) ? STOCK_UNITS : [...STOCK_UNITS, unit];
+  const splitStock = !isPackaging && isChickenStock({ name, category_name: categoryName });
 
   async function handleSubmit() {
     if (isBusy) return;
@@ -996,7 +999,7 @@ function StockFormSheet({
       {!stock && (
         <>
           <label htmlFor={ids.initial} className={`mt-4 ${LABEL}`}>
-            {isPackaging ? 'Stok Sekarang' : 'Stok Mentah Sekarang'}
+            {splitStock ? 'Stok Mentah Sekarang' : 'Stok Sekarang'}
           </label>
           <input
             id={ids.initial}
@@ -1007,9 +1010,9 @@ function StockFormSheet({
             className={`mt-1 tabular-nums ${FIELD}`}
           />
           <p className={HINT}>
-            {isPackaging
-              ? 'Boleh pecahan, misalnya 2,5'
-              : 'Boleh pecahan, misalnya 2,5. Setelah disimpan, tandai jumlah yang siap jual agar tampil di Kasir.'}
+            {splitStock
+              ? 'Boleh pecahan, misalnya 2,5. Setelah disimpan, tandai jumlah yang siap jual agar tampil di Kasir.'
+              : 'Boleh pecahan, misalnya 2,5'}
           </p>
         </>
       )}
@@ -1082,11 +1085,12 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
-  const isPackaging = stock.is_packaging === true;
-  const activeField: StockQtyField =
-    mode === 'restock' || isPackaging ? (isPackaging ? 'ready' : 'raw') : stockField;
+  const splitStock = usesRawReadyStock(stock);
+  const activeField: StockQtyField = splitStock
+    ? mode === 'restock' ? 'raw' : stockField
+    : 'ready';
   const availableQty = activeField === 'raw' ? stock.raw_qty ?? 0 : stock.current_qty;
-  const fieldName = activeField === 'raw' ? 'Stok mentah' : isPackaging ? 'Stok' : 'Siap jual';
+  const fieldName = splitStock ? (activeField === 'raw' ? 'Stok mentah' : 'Siap jual') : 'Stok';
   const qty = mode === 'restock' ? parseQty(qtyText) : parseSignedQty(qtyText);
   const resultQty = qty === null ? null : roundQty(availableQty + qty);
   const isInsufficient = mode === 'adjustment' && resultQty !== null && resultQty < 0;
@@ -1134,14 +1138,7 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
 
   return (
     <FormSheet title={`${mode === 'restock' ? 'Restock' : 'Penyesuaian Stok'}: ${stock.name}`} onClose={onClose} onSubmit={handleSubmit}>
-      {isPackaging ? (
-        <p className="mt-2 text-sm text-muted">
-          Stok sekarang:{' '}
-          <strong className="font-bold tabular-nums text-ink">
-            {formatQty(stock.current_qty)} {stock.unit}
-          </strong>
-        </p>
-      ) : (
+      {splitStock ? (
         <div className="mt-2 grid grid-cols-2 gap-2 text-sm text-muted">
           <p>
             Stok mentah sekarang:{' '}
@@ -1156,13 +1153,20 @@ export function StockQtySheet({ stock, mode, onClose }: StockQtySheetProps) {
             </strong>
           </p>
         </div>
+      ) : (
+        <p className="mt-2 text-sm text-muted">
+          Stok sekarang:{' '}
+          <strong className="font-bold tabular-nums text-ink">
+            {formatQty(stock.current_qty)} {stock.unit}
+          </strong>
+        </p>
       )}
 
-      {mode === 'restock' && !isPackaging && (
+      {mode === 'restock' && splitStock && (
         <p className={HINT}>Restock menambah stok mentah. Setelah itu tandai jumlah yang siap jual.</p>
       )}
 
-      {mode === 'adjustment' && !isPackaging && (
+      {mode === 'adjustment' && splitStock && (
         <>
           <p className="mt-4 section-label">Pilih Stok yang Disesuaikan</p>
           <div className="mt-1 grid grid-cols-2 gap-2">
@@ -1445,8 +1449,16 @@ export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZ
   } else range = getReportRange(rangeKey, now);
 
   const rangeLabel = stockHistoryRangeLabel(range);
+  const splitStock = usesRawReadyStock(stock);
+  const historyMovements = splitStock
+    ? movements
+    : movements.map((movement) =>
+        movement.stock_field === 'ready' ? movement : { ...movement, stock_field: 'ready' as const },
+      );
   const entries =
-    range === null ? [] : buildStockHistory(movements, stock.current_qty, stock.raw_qty ?? 0, range);
+    range === null
+      ? []
+      : buildStockHistory(historyMovements, stock.current_qty, splitStock ? stock.raw_qty ?? 0 : 0, range);
 
   function selectRange(key: StockHistoryRangeKey) {
     setRangeKey(key);
@@ -1538,7 +1550,7 @@ export function StockHistoryList({ movements, stock, pageSize = HISTORY_PAGE_SIZ
             {visibleEntries.map(({ movement, balanceAfter, field }) => {
               const isIncrease = movement.delta_qty > 0;
               const note = stockMovementNoteText(movement);
-              const fieldLabel = stock.is_packaging === true ? 'Stok' : field === 'raw' ? 'Stok Mentah' : 'Siap Jual';
+              const fieldLabel = splitStock ? (field === 'raw' ? 'Stok Mentah' : 'Siap Jual') : 'Stok';
               return (
                 <li key={movement.id} className="rounded-xl border border-line p-3">
                   <div className="flex items-baseline justify-between gap-3">
@@ -1585,9 +1597,9 @@ export function StockHistorySheet({ stock, onClose }: { stock: StockItem; onClos
     <Sheet
       title={`Riwayat Stok: ${stock.name}`}
       description={
-        stock.is_packaging === true
-          ? `Stok sekarang ${formatQty(stock.current_qty)} ${stock.unit}. Riwayat hari ini tampil otomatis; pilih filter tanggal untuk melihat hari sebelumnya.`
-          : `Stok mentah ${formatQty(stock.raw_qty ?? 0)} ${stock.unit} • Siap jual ${formatQty(stock.current_qty)} ${stock.unit}. Riwayat hari ini tampil otomatis; pilih filter tanggal untuk melihat hari sebelumnya.`
+        usesRawReadyStock(stock)
+          ? `Stok mentah ${formatQty(stock.raw_qty ?? 0)} ${stock.unit} • Siap jual ${formatQty(stock.current_qty)} ${stock.unit}. Riwayat hari ini tampil otomatis; pilih filter tanggal untuk melihat hari sebelumnya.`
+          : `Stok sekarang ${formatQty(stock.current_qty)} ${stock.unit}. Riwayat hari ini tampil otomatis; pilih filter tanggal untuk melihat hari sebelumnya.`
       }
       onClose={onClose}
     >
@@ -1812,6 +1824,7 @@ function StockTab({
           <h3 className="section-label">{label}</h3>
           <ul className="mt-2 space-y-3">
           {items.map((stock) => {
+            const splitStock = usesRawReadyStock(stock);
             let badge: { text: string; style: string } | null = null;
             if (!stock.is_active) badge = { text: 'Tidak dipakai', style: 'bg-surface-muted text-ink-muted border-line' };
             else if (stock.current_qty <= 0) badge = { text: 'Habis', style: 'bg-danger-soft text-danger border-danger-border' };
@@ -1833,11 +1846,7 @@ function StockTab({
                     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${badge.style}`}>{badge.text}</span>
                   )}
                 </div>
-                {stock.is_packaging === true ? (
-                  <p className="mt-1 text-2xl font-bold tabular-nums">
-                    {formatQty(stock.current_qty)} <span className="text-base font-medium text-muted">{stock.unit}</span>
-                  </p>
-                ) : (
+                {splitStock ? (
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <div className="rounded-xl bg-surface-muted p-3">
                       <p className="text-xs font-semibold text-muted">Stok Mentah</p>
@@ -1854,11 +1863,15 @@ function StockTab({
                       </p>
                     </div>
                   </div>
+                ) : (
+                  <p className="mt-1 text-2xl font-bold tabular-nums">
+                    {formatQty(stock.current_qty)} <span className="text-base font-medium text-muted">{stock.unit}</span>
+                  </p>
                 )}
                 <p className="mt-2 text-sm tabular-nums text-muted">
                   Batas peringatan: {formatQty(stock.min_alert_qty)} {stock.unit}
                 </p>
-                {stock.is_packaging !== true && (
+                {splitStock && (
                   <button
                     type="button"
                     onClick={() => setSheet({ kind: 'ready', stock })}

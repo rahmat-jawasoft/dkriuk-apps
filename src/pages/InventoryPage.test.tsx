@@ -121,6 +121,19 @@ describe('hapus bahan stok di halaman Stok', () => {
     expect(html).toContain('− Kurangi');
   });
 
+  it('StockQtySheet bahan non-ayam hanya memakai satu kolom stok', () => {
+    const html = renderToStaticMarkup(
+      <ToastProvider>
+        <StockQtySheet stock={stok('tepung', 'Tepung Bumbu', false, { current_qty: 7, raw_qty: 3 })} mode="adjustment" onClose={() => {}} />
+      </ToastProvider>,
+    );
+
+    expect(html).toContain('Stok sekarang');
+    expect(html).toContain('7');
+    expect(html).not.toContain('Pilih Stok yang Disesuaikan');
+    expect(html).not.toContain('Siap Jual');
+  });
+
   it('DeleteStockSheet menampilkan konfirmasi dan peringatan riwayat tetap tersimpan', () => {
     const html = renderToStaticMarkup(
       <DeleteStockSheet
@@ -304,7 +317,7 @@ describe('filter bahan stok di halaman Stok', () => {
 
 describe('stok siap jual di halaman Stok', () => {
   it('MarkReadySheet menampilkan judul, jumlah dari stok mentah, dan angka sekarang', () => {
-    const dada = stok('dada', 'Dada Ori', false, { current_qty: 5, raw_qty: 20 });
+    const dada = stok('dada', 'Dada Ori', false, { category_name: 'Ayam Ori', current_qty: 5, raw_qty: 20 });
     const html = renderToStaticMarkup(
       <ToastProvider>
         <MarkReadySheet stock={dada} onClose={() => {}} />
@@ -321,7 +334,7 @@ describe('stok siap jual di halaman Stok', () => {
     const html = renderToStaticMarkup(
       <StockHistoryList
         now={new Date('2026-12-28T12:00:00+07:00')}
-        stock={stok('dada', 'Dada Ori', false, { current_qty: 15, raw_qty: 10 })}
+        stock={stok('dada', 'Dada Ori', false, { category_name: 'Ayam Ori', current_qty: 15, raw_qty: 10 })}
         movements={[
           {
             id: 'm1',
@@ -354,5 +367,43 @@ describe('stok siap jual di halaman Stok', () => {
     expect(html).toContain('Sisa Stok Mentah 10 potong');
     expect(html).toContain('Sisa Siap Jual 15 potong');
     expect(html).toContain('Batch pagi');
+  });
+
+  it('StockHistoryList bahan non-ayam memakai satu saldo stok', () => {
+    const html = renderToStaticMarkup(
+      <StockHistoryList
+        now={new Date('2026-12-28T12:00:00+07:00')}
+        stock={stok('tepung', 'Tepung Bumbu', false, { current_qty: 9, raw_qty: 0 })}
+        movements={[
+          {
+            id: 'm1',
+            store_id: 'toko-1',
+            stock_item_id: 'tepung',
+            delta_qty: 10,
+            reason: 'restock',
+            stock_field: 'raw',
+            note: 'Stok awal',
+            created_at: '2026-12-28T01:00:00.000Z',
+            updated_at: '2026-12-28T01:00:00.000Z',
+          },
+          {
+            id: 'm2',
+            store_id: 'toko-1',
+            stock_item_id: 'tepung',
+            delta_qty: -1,
+            reason: 'sale',
+            stock_field: 'ready',
+            note: 'AG-261228-001',
+            created_at: '2026-12-28T02:00:00.000Z',
+            updated_at: '2026-12-28T02:00:00.000Z',
+          },
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Sisa Stok 9 potong');
+    expect(html).toContain('Sisa Stok 10 potong');
+    expect(html).not.toContain('Sisa Stok Mentah');
+    expect(html).not.toContain('Sisa Siap Jual');
   });
 });

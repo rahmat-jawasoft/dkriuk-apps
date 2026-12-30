@@ -9,6 +9,20 @@ export function normalizeStockCategory(value?: string | null): string | null {
   return label && label.toLocaleLowerCase('id') !== UNCATEGORIZED_STOCK.toLocaleLowerCase('id') ? label : null;
 }
 
+/** Stok ayam dikenali dari nama atau kategorinya (mis. Dada di kategori Ayam Hot). */
+export function isChickenStock(stock: Pick<StockItem, 'name' | 'category_name'>): boolean {
+  const name = stock.name.toLocaleLowerCase('id');
+  const category = normalizeStockCategory(stock.category_name)?.toLocaleLowerCase('id') ?? '';
+  return name.includes('ayam') || category.includes('ayam');
+}
+
+/** Hanya ayam non-kemasan yang memakai stok mentah dan stok siap jual terpisah. */
+export function usesRawReadyStock(
+  stock: Pick<StockItem, 'name' | 'category_name' | 'is_packaging'>,
+): boolean {
+  return stock.is_packaging !== true && isChickenStock(stock);
+}
+
 /** Saus yang boleh dipotong stoknya untuk permintaan "Saus Lebih": saus sambal atau saus tomat saja. */
 export function isExtraSauceStock(stock: Pick<StockItem, 'name'>): boolean {
   const name = stock.name.toLocaleLowerCase('id');

@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { linkStoreToOwner, type SyncTableName } from '../db/actions';
 import { db, type PullCursor } from '../db/dexie';
 import { createCloudStore } from '../db/seed';
-import { normalizeStockCategory } from './stockCategories';
+import { roundQty } from './calculations';
+import { normalizeStockCategory, usesRawReadyStock } from './stockCategories';
 import type { Store, SyncQueueItem } from '../types/models';
 
 /**
@@ -225,11 +226,24 @@ function toLocalRow(row: Record<string, unknown>, table: SyncTableName, storeId:
     if (local.is_deleted == null) local.is_deleted = false;
     if (local.stock_type == null) local.stock_type = 'raw';
     if (local.production_inputs == null) local.production_inputs = [];
+    const splitStock = usesRawReadyStock({
+      name: typeof local.name === 'string' ? local.name : '',
+      category_name: typeof local.category_name === 'string' ? local.category_name : null,
+      is_packaging: local.is_packaging === true,
+    });
     if (local.raw_qty == null) {
-      const legacyReady = local.is_packaging === true || local.stock_type === 'finished';
       const currentQty = typeof local.current_qty === 'number' ? local.current_qty : 0;
-      local.raw_qty = legacyReady ? 0 : currentQty;
-      if (!legacyReady) local.current_qty = 0;
+      if (splitStock) {
+        local.raw_qty = currentQty;
+        local.current_qty = 0;
+      } else {
+        local.raw_qty = 0;
+        if (typeof local.current_qty !== 'number') local.current_qty = 0;
+      }
+    } else if (!splitStock && typeof local.raw_qty === 'number' && local.raw_qty > 0) {
+      const currentQty = typeof local.current_qty === 'number' ? local.current_qty : 0;
+      local.current_qty = roundQty(currentQty + local.raw_qty);
+      local.raw_qty = 0;
     }
   }
   if (table === 'stock_movements' && local.stock_field == null) local.stock_field = 'raw';
