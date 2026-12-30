@@ -129,7 +129,7 @@ const ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   KATEGORI_TIDAK_DITEMUKAN: 'Pilih kategori dulu.',
   MENU_TIDAK_DITEMUKAN: 'Menu tidak ditemukan.',
   RESEP_PRODUKSI_TIDAK_VALID: 'Resep produksi tidak benar. Pilih bahan mentah aktif dengan jumlah lebih dari 0.',
-  PRODUKSI_TIDAK_DIDUKUNG: 'Bahan ini belum diatur sebagai stok jadi dengan resep produksi.',
+  PRODUKSI_TIDAK_DIDUKUNG: 'Bahan ini belum diatur sebagai stok siap jual dengan resep produksi.',
 };
 
 function describeError(error: unknown, fallback: string): string {
@@ -877,12 +877,10 @@ function MenuTab({ categories, menus, stockItems }: MenuTabProps) {
 function StockFormSheet({
   stock,
   categoryNames,
-  stockItems,
   onClose,
 }: {
   stock: StockItem | null;
   categoryNames: string[];
-  stockItems: StockItem[];
   onClose: () => void;
 }) {
   const { store } = useSession();
@@ -897,45 +895,17 @@ function StockFormSheet({
   const [isActive, setIsActive] = useState(stock?.is_active ?? true);
   const [isPackaging, setIsPackaging] = useState(stock?.is_packaging ?? false);
   const [stockType, setStockType] = useState<StockType>(stock?.stock_type ?? 'raw');
-  const [productionLinks, setProductionLinks] = useState<StockLinkRow[]>(() =>
-    visibleMenuStockLinks(stock?.production_inputs ?? [], stockItems).map((link) => ({
-      key: crypto.randomUUID(),
-      stockItemId: link.stock_item_id,
-      qtyText: qtyToInput(link.qty),
-    })),
-  );
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
   const units = STOCK_UNITS.includes(unit) ? STOCK_UNITS : [...STOCK_UNITS, unit];
-  const rawStockItems = stockItems.filter(
-    (item) => item.id !== stock?.id && item.stock_type !== 'finished' && item.is_packaging !== true,
-  );
-  const linkedProductionIds = new Set(productionLinks.map((link) => link.stockItemId));
   const effectiveStockType: StockType = isPackaging ? 'raw' : stockType;
-
-  function addProductionLink() {
-    const firstFree = rawStockItems.find((item) => item.is_active && !linkedProductionIds.has(item.id));
-    if (!firstFree) return;
-    setProductionLinks((current) => [
-      ...current,
-      { key: crypto.randomUUID(), stockItemId: firstFree.id, qtyText: '1' },
-    ]);
-  }
 
   async function handleSubmit() {
     if (isBusy) return;
     const minAlertQty = parseQty(minText);
     const initialQty = stock ? 0 : parseQty(initialText);
-    const parsedProduction = productionLinks.map((link) => ({
-      stock_item_id: link.stockItemId,
-      qty: parseQty(link.qtyText),
-    }));
-    if (
-      minAlertQty === null ||
-      initialQty === null ||
-      (effectiveStockType === 'finished' && parsedProduction.some((link) => link.qty === null))
-    ) {
+    if (minAlertQty === null || initialQty === null) {
       setError(ERROR_MESSAGES.JUMLAH_TIDAK_VALID ?? '');
       return;
     }
@@ -953,10 +923,7 @@ function StockFormSheet({
         isActive,
         isPackaging,
         stockType: effectiveStockType,
-        productionInputs:
-          effectiveStockType === 'finished'
-            ? parsedProduction.map((link) => ({ stock_item_id: link.stock_item_id, qty: link.qty ?? 0 }))
-            : [],
+        productionInputs: [],
       });
       showToast(`Bahan "${saved.name}" tersimpan`);
       onClose();
@@ -1009,10 +976,11 @@ function StockFormSheet({
         className={`mt-1 ${FIELD} disabled:bg-stone-100 disabled:text-stone-500`}
       >
         <option value="raw">Bahan Mentah</option>
-        <option value="finished">Stok Jadi (siap jual)</option>
+        <option value="finished">Siap Jual</option>
       </select>
       <p className={HINT}>
-        Stok jadi bisa ditambah lewat tombol Selesai Produksi dan dipakai sebagai bahan resep menu di Kasir.
+        Siap Jual memakai stok yang sudah ada pada bahan ini dan bisa dipilih sebagai bahan resep menu di Kasir. Cukup
+        ubah bahan yang sudah ada menjadi Siap Jual, tidak perlu menambah bahan baru.
       </p>
 
       <label htmlFor={ids.unit} className={`mt-4 ${LABEL}`}>
@@ -1074,83 +1042,6 @@ function StockFormSheet({
           </span>
         </span>
       </label>
-
-      {effectiveStockType === 'finished' && (
-        <fieldset className="mt-5">
-          <legend className={LABEL}>Resep Produksi</legend>
-          <p className={HINT}>
-            Tiap 1 {unit || 'satuan'} stok jadi, bahan mentah di bawah ini berkurang. Kosongkan jika stok jadi ditambah lewat
-            Restock.
-          </p>
-          <ul className="mt-2 space-y-2">
-            {productionLinks.map((link, index) => {
-              const raw = rawStockItems.find((item) => item.id === link.stockItemId);
-              const available = rawStockItems.filter(
-                (item) => item.id === link.stockItemId || (item.is_active && !linkedProductionIds.has(item.id)),
-              );
-              return (
-                <li key={link.key} className="flex items-center gap-2">
-                  <select
-                    value={link.stockItemId}
-                    onChange={(event) =>
-                      setProductionLinks((current) =>
-                        current.map((item) =>
-                          item.key === link.key ? { ...item, stockItemId: event.target.value } : item,
-                        ),
-                      )
-                    }
-                    aria-label={`Bahan mentah produksi ${index + 1}`}
-                    className={`min-w-0 flex-1 px-2 text-base ${FIELD_BASE}`}
-                  >
-                    {groupStockItems(available).map(({ label, items }) => (
-                      <optgroup key={label} label={label}>
-                        {items.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={link.qtyText}
-                    onChange={(event) =>
-                      setProductionLinks((current) =>
-                        current.map((item) =>
-                          item.key === link.key ? { ...item, qtyText: event.target.value } : item,
-                        ),
-                      )
-                    }
-                    aria-label={`Jumlah ${raw?.name ?? 'bahan mentah'} per 1 hasil`}
-                    className={`w-16 shrink-0 px-2 text-center text-base tabular-nums ${FIELD_BASE}`}
-                  />
-                  <span className="w-12 shrink-0 truncate text-sm text-stone-600">{raw?.unit ?? ''}</span>
-                  <button
-                    type="button"
-                    aria-label={`Hapus bahan mentah ${raw?.name ?? index + 1}`}
-                    onClick={() =>
-                      setProductionLinks((current) => current.filter((item) => item.key !== link.key))
-                    }
-                    className="grid h-11 w-9 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"
-                  >
-                    <X size={20} aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <button
-            type="button"
-            onClick={addProductionLink}
-            disabled={!rawStockItems.some((item) => item.is_active && !linkedProductionIds.has(item.id))}
-            className={`mt-2 w-full ${SECONDARY_BUTTON}`}
-          >
-            + Tambah Bahan Mentah
-          </button>
-        </fieldset>
-      )}
 
       {stock && (
         <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 p-3">
@@ -1623,7 +1514,7 @@ export function DeleteStockSheet({
 
 type StockSheetState =
   | { kind: 'form'; stock: StockItem | null }
-  | { kind: 'restock' | 'adjustment' | 'history' | 'production' | 'delete'; stock: StockItem }
+  | { kind: 'restock' | 'adjustment' | 'history' | 'delete'; stock: StockItem }
   | null;
 
 const STOCK_STATUS_FILTERS: { key: StockStatusFilter; label: string }[] = [
@@ -1637,7 +1528,7 @@ const STOCK_STATUS_FILTERS: { key: StockStatusFilter; label: string }[] = [
 const STOCK_TYPE_FILTERS: { key: StockTypeFilter; label: string }[] = [
   { key: 'all', label: 'Semua' },
   { key: 'raw', label: 'Mentah' },
-  { key: 'finished', label: 'Jadi' },
+  { key: 'finished', label: 'Siap Jual' },
 ];
 
 function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockItem[] }) {
@@ -1835,7 +1726,7 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                     )}
                     {stock.stock_type === 'finished' && (
                       <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-                        Jadi
+                        Siap Jual
                       </span>
                     )}
                   </p>
@@ -1849,17 +1740,6 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
                 <p className="text-sm tabular-nums text-stone-600">
                   Batas peringatan: {formatQty(stock.min_alert_qty)} {stock.unit}
                 </p>
-                {stock.stock_type === 'finished' && (stock.production_inputs?.length ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSheet({ kind: 'production', stock })}
-                    aria-label={`Selesai produksi ${stock.name}`}
-                    className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1 px-2 text-sm ${PRIMARY_BASE}`}
-                  >
-                    <Plus size={18} aria-hidden="true" />
-                    Selesai Produksi
-                  </button>
-                )}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1917,7 +1797,6 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
         <StockFormSheet
           stock={sheet.stock}
           categoryNames={categoryNames}
-          stockItems={stockItems}
           onClose={() => setSheet(null)}
         />
       )}
@@ -1925,9 +1804,6 @@ function StockTab({ storeId, stockItems }: { storeId: string; stockItems: StockI
         <StockQtySheet stock={sheet.stock} mode={sheet.kind} onClose={() => setSheet(null)} />
       )}
       {sheet?.kind === 'history' && <StockHistorySheet stock={sheet.stock} onClose={() => setSheet(null)} />}
-      {sheet?.kind === 'production' && (
-        <ProductionSheet stock={sheet.stock} stockItems={stockItems} onClose={() => setSheet(null)} />
-      )}
       {sheet?.kind === 'delete' && (
         <DeleteStockSheet
           stock={sheet.stock}

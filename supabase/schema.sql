@@ -91,8 +91,8 @@ create table if not exists public.stock_items (
   unit text not null,
   current_qty numeric(12, 3) not null default 0,   -- bukan uang; stok bersatuan kg bisa pecahan
   min_alert_qty numeric(12, 3) not null default 0,
-  stock_type text not null default 'raw',          -- bahan mentah atau stok jadi siap jual
-  production_inputs jsonb not null default '[]'::jsonb, -- untuk stok jadi: bahan mentah per 1 satuan hasil
+  stock_type text not null default 'raw',          -- bahan mentah atau stok siap jual
+  production_inputs jsonb not null default '[]'::jsonb, -- data lama: bahan mentah per 1 satuan hasil
   is_active boolean not null default true,
   is_deleted boolean not null default false, -- hapus sementara: baris tetap ada untuk riwayat & sinkronisasi
   updated_at timestamptz not null,

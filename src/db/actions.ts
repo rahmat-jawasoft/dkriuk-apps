@@ -613,7 +613,7 @@ export interface SaveStockItemInput {
   isActive?: boolean;
   /** true untuk kemasan/plastik yang dipilih kasir saat checkout. undefined saat edit: pertahankan nilai sebelumnya. */
   isPackaging?: boolean;
-  /** 'finished' untuk stok jadi siap jual; undefined saat edit: pertahankan nilai sebelumnya. */
+  /** 'finished' untuk stok siap jual; undefined saat edit: pertahankan nilai sebelumnya. */
   stockType?: StockType;
   /** Resep produksi stok jadi: bahan mentah yang berkurang per 1 satuan hasil. */
   productionInputs?: MenuStockLink[];

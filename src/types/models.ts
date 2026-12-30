@@ -81,9 +81,9 @@ export interface StockItem {
   unit: string;                   // "potong" | "ekor" | "kg" | "gram" | "pcs"
   current_qty: number;            // Boleh pecahan (mis. 2.5 kg). Ini BUKAN uang, jadi tidak wajib integer
   min_alert_qty: number;          // Tampilkan badge kuning/merah jika current_qty <= min_alert_qty
-  /** Bahan mentah atau stok jadi siap jual. Tidak ada pada data lama; dianggap 'raw'. */
+  /** Bahan mentah atau stok siap jual. Tidak ada pada data lama; dianggap 'raw'. */
   stock_type?: StockType;
-  /** Untuk stok jadi: bahan mentah yang berkurang tiap 1 satuan hasil produksi. Tidak ada pada data lama. */
+  /** Data lama resep produksi (tidak dipakai lagi di UI). Tidak ada pada data lama. */
   production_inputs?: MenuStockLink[];
   is_active: boolean;
   /** Penanda hapus sementara: baris tetap ada untuk riwayat, void, dan sinkronisasi. Data lama tidak punya field ini. */

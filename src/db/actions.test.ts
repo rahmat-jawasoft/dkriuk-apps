@@ -880,7 +880,7 @@ describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
     expect(queue[0].payload.production_inputs).toEqual([]);
   });
 
-  it('mengubah bahan mentah menjadi stok jadi melepasnya dari resep produksi bahan lain', async () => {
+  it('mengubah bahan yang sudah ada menjadi siap jual memakai stok yang sama dan melepasnya dari resep produksi bahan lain', async () => {
     await saveStockItem({
       storeId: STORE_ID,
       stockItemId: 'ayam-mentah',
@@ -890,7 +890,7 @@ describe('produksi stok jadi (saveStockItem & produceStockItem)', () => {
       stockType: 'finished',
     });
 
-    expect((await db.stock_items.get('ayam-mentah'))?.stock_type).toBe('finished');
+    expect(await db.stock_items.get('ayam-mentah')).toMatchObject({ stock_type: 'finished', current_qty: 20 });
     expect((await db.stock_items.get('ayam-goreng'))?.production_inputs).toEqual([]);
     expect(await queueRows('stock_items', 'ayam-goreng')).toHaveLength(1);
   });
