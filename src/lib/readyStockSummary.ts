@@ -8,15 +8,13 @@ export interface UnitTotal {
   qty: number;
 }
 
-export interface ReadyStockSummary {
-  /** Sisa stok siap jual semua bahan ayam saat ini, dikelompokkan per satuan. */
-  readyTotals: UnitTotal[];
-  /**
-   * Perubahan bersih stok siap jual hari ini (penandaan dari stok mentah, penyesuaian,
-   * penjualan, dan pengembalian penjualan), dikelompokkan per satuan.
-   */
-  movedTotals: UnitTotal[];
+export interface SoldStockSummary {
+  /** Total ayam terjual hari ini (dikurangi yang di-void), dikelompokkan per satuan. */
+  soldTotals: UnitTotal[];
 }
+
+/** Alias tipe lama agar impor yang sudah ada tetap berjalan. */
+export type ReadyStockSummary = SoldStockSummary;
 
 function addQty(totals: Map<string, number>, unit: string, qty: number) {
   totals.set(unit, roundQty((totals.get(unit) ?? 0) + qty));
@@ -34,36 +32,37 @@ export function formatUnitTotals(totals: readonly UnitTotal[]): string {
 }
 
 /**
- * Ringkasan stok siap jual untuk layar Kasir: sisa siap jual semua bahan ayam saat ini,
- * dan perubahan bersih stok siap jual hari ini (termasuk penjualan) agar cocok dengan sisa
- * stok yang berasal dari mutasi hari ini.
+ * Ringkasan penjualan ayam untuk layar Kasir: total yang terjual hari ini dari stok siap jual,
+ * bertambah setiap transaksi checkout dan berkurang bila transaksinya di-void.
  */
-export function summarizeReadyStock(
+export function summarizeSoldStock(
   stockItems: readonly StockItem[],
   movements: readonly StockMovement[],
   now: Date = new Date(),
-): ReadyStockSummary {
+): SoldStockSummary {
   const tracked = stockItems.filter((stock) => stock.is_deleted !== true && usesRawReadyStock(stock));
   const unitByStockId = new Map(tracked.map((stock) => [stock.id, stock.unit]));
-  const ready = new Map<string, number>();
-  const moved = new Map<string, number>();
+  const sold = new Map<string, number>();
 
   for (const stock of tracked) {
-    addQty(ready, stock.unit, stock.current_qty);
-    if (!moved.has(stock.unit)) moved.set(stock.unit, 0);
+    if (!sold.has(stock.unit)) sold.set(stock.unit, 0);
   }
 
   const { start, end } = getReportRange('today', now);
   const startTime = start.getTime();
   const endTime = end.getTime();
   for (const movement of movements) {
-    if (movement.stock_field !== 'ready') continue;
+    if (movement.reason !== 'sale' && movement.reason !== 'void_restore') continue;
     const unit = unitByStockId.get(movement.stock_item_id);
     if (unit === undefined) continue;
     const time = new Date(movement.created_at).getTime();
     if (time < startTime || time > endTime) continue;
-    addQty(moved, unit, movement.delta_qty);
+    // Sale bernilai negatif, void_restore positif: negatifkan agar sale menambah dan void mengurangi.
+    addQty(sold, unit, -movement.delta_qty);
   }
 
-  return { readyTotals: toUnitTotals(ready), movedTotals: toUnitTotals(moved) };
+  return { soldTotals: toUnitTotals(sold) };
 }
+
+/** Nama lama; sekarang menghitung total ayam terjual hari ini. */
+export const summarizeReadyStock = summarizeSoldStock;

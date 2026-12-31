@@ -33,7 +33,7 @@ import {
   sumIngredientUsage,
 } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah, getReportRange } from '../lib/format';
-import { summarizeReadyStock } from '../lib/readyStockSummary';
+import { summarizeSoldStock } from '../lib/readyStockSummary';
 import type {
   Category,
   MenuItem,
@@ -340,7 +340,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     NO_STOCK,
   );
   const drafts = useLiveQuery(() => listOrderDrafts(store.id), [store.id], NO_DRAFTS);
-  const readyMovementsToday = useLiveQuery(
+  const soldMovementsToday = useLiveQuery(
     async () => {
       const { start, end } = getReportRange('today', new Date());
       const startTime = start.getTime();
@@ -349,7 +349,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         .where('store_id')
         .equals(store.id)
         .filter((movement) => {
-          if (movement.stock_field !== 'ready') {
+          if (movement.reason !== 'sale' && movement.reason !== 'void_restore') {
             return false;
           }
           const time = new Date(movement.created_at).getTime();
@@ -360,9 +360,9 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     [store.id],
     NO_MOVEMENTS,
   );
-  const readySummary = useMemo(
-    () => summarizeReadyStock(stockItems, readyMovementsToday, new Date()),
-    [stockItems, readyMovementsToday],
+  const soldSummary = useMemo(
+    () => summarizeSoldStock(stockItems, soldMovementsToday, new Date()),
+    [stockItems, soldMovementsToday],
   );
 
   const activeCategories = useMemo(
@@ -646,7 +646,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
 
       <WelcomeChecklist />
 
-      <ReadyStockSummaryCard summary={readySummary} />
+      <ReadyStockSummaryCard summary={soldSummary} />
 
       {openShift === null && (
         <div className="alert alert-warning mb-4 p-4">

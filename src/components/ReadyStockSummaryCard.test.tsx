@@ -3,26 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { ReadyStockSummaryCard } from './ReadyStockSummaryCard';
 
 describe('ReadyStockSummaryCard', () => {
-  it('menampilkan sisa siap jual dan total yang ditandai siap jual hari ini', () => {
+  it('menampilkan total ayam terjual hari ini', () => {
     const html = renderToStaticMarkup(
-      <ReadyStockSummaryCard
-        summary={{
-          readyTotals: [{ unit: 'potong', qty: 25 }],
-          movedTotals: [{ unit: 'potong', qty: 10 }],
-        }}
-      />,
+      <ReadyStockSummaryCard summary={{ soldTotals: [{ unit: 'potong', qty: 12 }] }} />,
     );
 
-    expect(html).toContain('Sisa Siap Jual');
-    expect(html).toContain('25 potong');
-    expect(html).toContain('Siap Jual Hari Ini');
-    expect(html).toContain('10 potong');
-    expect(html).toContain('dari stok mentah');
+    expect(html).toContain('Total Terjual Hari Ini');
+    expect(html).toContain('12 potong');
+    expect(html).not.toContain('Sisa Siap Jual');
   });
 
-  it('tidak tampil bila toko tidak punya bahan ayam dengan stok siap jual', () => {
+  it('tidak tampil bila tidak ada bahan ayam yang dilacak', () => {
     const html = renderToStaticMarkup(
-      <ReadyStockSummaryCard summary={{ readyTotals: [], movedTotals: [] }} />,
+      <ReadyStockSummaryCard summary={{ soldTotals: [] }} />,
     );
 
     expect(html).toBe('');
