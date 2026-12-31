@@ -318,7 +318,7 @@ export function summarizeSales(
 export interface RevenueBucket {
   /** Kunci unik: YYYY-MM-DD untuk per hari, "HH" untuk per jam. */
   key: string;
-  /** Label pendek untuk sumbu grafik, mis. "20 Des" atau "07.00". */
+  /** Label pendek untuk sumbu grafik, mis. "20 Des" atau "07:00". */
   label: string;
   total: number;
   count: number;
@@ -372,7 +372,7 @@ export function groupRevenueByHour(
   const buckets = new Map<string, RevenueBucket>();
   for (let hour = Math.min(...hours); hour <= Math.max(...hours); hour += 1) {
     const key = String(hour).padStart(2, '0');
-    buckets.set(key, { key, label: `${key}.00`, total: 0, count: 0 });
+    buckets.set(key, { key, label: `${key}:00`, total: 0, count: 0 });
   }
   for (const order of completed) {
     const key = String(new Date(order.created_at).getHours()).padStart(2, '0');

@@ -371,7 +371,7 @@ describe('grafik laporan', () => {
       ['10', 0],
       ['11', 5000],
     ]);
-    expect(buckets[0].label).toBe('07.00');
+    expect(buckets[0].label).toBe('07:00');
   });
 
   it('groupRevenueByHour mengembalikan kosong bila tidak ada penjualan', () => {

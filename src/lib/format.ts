@@ -22,8 +22,6 @@ const tanggalFormatter = new Intl.DateTimeFormat('id-ID', {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
 });
 
 /** 15000 -> "Rp 15.000". Angka negatif -> "-Rp 5.000". */
@@ -33,10 +31,12 @@ export function formatRupiah(amount: number): string {
   return rounded < 0 ? `-Rp ${digits}` : `Rp ${digits}`;
 }
 
-/** Tanggal + jam dalam waktu lokal perangkat, mis. "4 Des 2026, 05.00". */
+/** Tanggal + jam (24 jam, 2 digit) dalam waktu lokal perangkat, mis. "4 Des 2026, 09:35". */
 export function formatTanggal(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value;
-  return tanggalFormatter.format(date);
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${tanggalFormatter.format(date)}, ${hh}:${mm}`;
 }
 
 /** "0812-3456-789" -> "628123456789" untuk link wa.me. */
@@ -96,12 +96,10 @@ export function parseSignedQty(text: string): number | null {
   return value === null ? null : sign * value;
 }
 
-const tanggalSajaFormatter = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-
 /** Tanggal tanpa jam dalam waktu lokal, mis. "4 Des 2026". */
 export function formatTanggalSaja(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value;
-  return tanggalSajaFormatter.format(date);
+  return tanggalFormatter.format(date);
 }
 
 /** Tanggal LOKAL untuk <input type="date">, mis. "2026-12-04". */

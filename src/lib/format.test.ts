@@ -3,6 +3,7 @@ import {
   endOfLocalDay,
   formatQty,
   formatRupiah,
+  formatTanggal,
   formatTanggalSaja,
   getCustomRange,
   getReportRange,
@@ -148,5 +149,10 @@ describe('rentang laporan (batas hari lokal, TZ=Asia/Jakarta)', () => {
   it('formatTanggalSaja menampilkan tanggal lokal tanpa jam', () => {
     expect(formatTanggalSaja(subuh)).toBe('4 Des 2026');
     expect(formatTanggalSaja('2026-12-03T22:30:00.000Z')).toBe('4 Des 2026');
+  });
+
+  it('formatTanggal menampilkan jam 24 jam dua digit dengan titik dua', () => {
+    expect(formatTanggal('2026-12-04T02:35:00.000Z')).toBe('4 Des 2026, 09:35');
+    expect(formatTanggal(subuh)).toBe('4 Des 2026, 05:30');
   });
 });
