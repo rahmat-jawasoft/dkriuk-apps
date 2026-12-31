@@ -186,7 +186,7 @@ describe('upgrade stok mentah dan siap jual', () => {
     await db.open();
 
     expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 0, raw_qty: 20 });
-    expect(await db.stock_items.get('goreng')).toMatchObject({ current_qty: 0, raw_qty: 5 });
+    expect(await db.stock_items.get('goreng')).toMatchObject({ current_qty: 5, raw_qty: 0 });
     expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0, is_packaging: true });
     expect((await db.stock_movements.get('m-ayam'))?.stock_field).toBe('raw');
     expect((await db.stock_movements.get('m-goreng'))?.stock_field).toBe('ready');
@@ -194,12 +194,12 @@ describe('upgrade stok mentah dan siap jual', () => {
   });
 });
 
-describe('upgrade stok ayam siap jual menjadi stok mentah', () => {
+describe('upgrade stok ayam mempertahankan stok siap jual', () => {
   beforeEach(async () => {
     await db.delete();
   });
 
-  it('memindahkan seluruh stok ayam siap jual ke raw_qty, mencatat mutasi, dan mengantrekan sync', async () => {
+  it('mempertahankan current_qty dan raw_qty ayam, serta menggabungkan stok non-ayam ke siap jual', async () => {
     const lama = new Dexie('dkriuk_kasir');
     lama.version(10).stores({
       stock_items: 'id, store_id, updated_at',
@@ -267,34 +267,17 @@ describe('upgrade stok ayam siap jual menjadi stok mentah', () => {
 
     await db.open();
 
-    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 0, raw_qty: 50 });
-    expect((await db.stock_items.get('ayam'))?.updated_at).not.toBe(NOW);
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 20, raw_qty: 30 });
     expect(await db.stock_items.get('ayam-terhapus')).toMatchObject({ current_qty: 5, raw_qty: 0 });
     expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0 });
     expect(await db.stock_items.get('tepung')).toMatchObject({ current_qty: 5, raw_qty: 0 });
+    expect(await db.stock_movements.where('stock_item_id').equals('ayam').count()).toBe(0);
 
-    const movements = await db.stock_movements.where('stock_item_id').equals('ayam').toArray();
-    expect(movements).toHaveLength(2);
-    expect(movements.find((row) => row.stock_field === 'ready')).toMatchObject({
-      delta_qty: -20,
-      reason: 'adjustment',
-      note: 'Dipindahkan ke stok mentah',
-    });
-    expect(movements.find((row) => row.stock_field === 'raw')).toMatchObject({
-      delta_qty: 20,
-      reason: 'adjustment',
-      note: 'Dipindahkan ke stok mentah',
-    });
     const queue = await db.sync_queue.toArray();
     expect(queue.filter((item) => item.table_name === 'stock_items').map((item) => item.record_id)).toEqual([
-      'ayam',
       'tepung',
     ]);
-    expect(queue.filter((item) => item.table_name === 'stock_movements')).toHaveLength(2);
-
-    await db.close();
-    await db.open();
-    expect(await db.stock_movements.where('stock_item_id').equals('ayam').count()).toBe(2);
+    expect(queue.filter((item) => item.table_name === 'stock_movements')).toHaveLength(0);
   });
 });
 
@@ -303,7 +286,7 @@ describe('upgrade stok ayam berdasarkan kategori', () => {
     await db.delete();
   });
 
-  it('memindahkan potongan ayam di kategori Ayam Hot/Ayam Ori yang terlewat di versi 11', async () => {
+  it('tidak memindahkan potongan ayam di kategori Ayam Hot/Ayam Ori ke stok mentah', async () => {
     const lama = new Dexie('dkriuk_kasir');
     lama.version(11).stores({
       stock_items: 'id, store_id, updated_at',
@@ -381,13 +364,151 @@ describe('upgrade stok ayam berdasarkan kategori', () => {
 
     await db.open();
 
-    expect(await db.stock_items.get('dada')).toMatchObject({ current_qty: 0, raw_qty: 15 });
-    expect(await db.stock_items.get('paha')).toMatchObject({ current_qty: 0, raw_qty: 4 });
+    expect(await db.stock_items.get('dada')).toMatchObject({ current_qty: 12, raw_qty: 3 });
+    expect(await db.stock_items.get('paha')).toMatchObject({ current_qty: 4, raw_qty: 0 });
     expect(await db.stock_items.get('box')).toMatchObject({ current_qty: 10, raw_qty: 0 });
     expect(await db.stock_items.get('saus')).toMatchObject({ current_qty: 6, raw_qty: 0 });
-    expect(await db.stock_movements.where('stock_item_id').equals('dada').count()).toBe(2);
-    expect(await db.stock_movements.where('stock_item_id').equals('paha').count()).toBe(2);
+    expect(await db.stock_movements.where('stock_item_id').equals('dada').count()).toBe(0);
+    expect(await db.stock_movements.where('stock_item_id').equals('paha').count()).toBe(0);
     expect(await db.stock_movements.where('stock_item_id').equals('saus').count()).toBe(0);
+  });
+});
+
+describe('pemulihan stok siap jual ayam yang terlanjur dipindahkan ke stok mentah', () => {
+  const MOVED_AT = '2026-01-02T00:00:00.000Z';
+  const LATER = '2026-01-03T00:00:00.000Z';
+
+  beforeEach(async () => {
+    await db.delete();
+  });
+
+  async function buatDatabaseVersi13(movements: Record<string, unknown>[], ayamQty = { current_qty: 0, raw_qty: 50 }) {
+    const lama = new Dexie('dkriuk_kasir');
+    lama.version(13).stores({
+      stock_items: 'id, store_id, updated_at',
+      stock_movements: 'id, store_id, stock_item_id, created_at, updated_at',
+      sync_queue: '++id, table_name, record_id, [table_name+record_id], created_at',
+    });
+    await lama.open();
+    await lama.table('stock_items').bulkAdd([
+      {
+        id: 'ayam',
+        store_id: 'toko-1',
+        name: 'Potongan Ayam',
+        category_name: 'Bahan Baku',
+        unit: 'potong',
+        ...ayamQty,
+        min_alert_qty: 5,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: MOVED_AT,
+      },
+      {
+        id: 'tepung',
+        store_id: 'toko-1',
+        name: 'Tepung Bumbu',
+        category_name: 'Bumbu',
+        unit: 'kg',
+        current_qty: 5,
+        raw_qty: 0,
+        min_alert_qty: 1,
+        stock_type: 'raw',
+        production_inputs: [],
+        is_packaging: false,
+        is_active: true,
+        is_deleted: false,
+        updated_at: NOW,
+      },
+    ]);
+    await lama.table('stock_movements').bulkAdd([
+      {
+        id: 'ready-out',
+        store_id: 'toko-1',
+        stock_item_id: 'ayam',
+        delta_qty: -20,
+        reason: 'adjustment',
+        stock_field: 'ready',
+        note: 'Dipindahkan ke stok mentah',
+        created_at: MOVED_AT,
+        updated_at: MOVED_AT,
+      },
+      {
+        id: 'raw-in',
+        store_id: 'toko-1',
+        stock_item_id: 'ayam',
+        delta_qty: 20,
+        reason: 'adjustment',
+        stock_field: 'raw',
+        note: 'Dipindahkan ke stok mentah',
+        created_at: MOVED_AT,
+        updated_at: MOVED_AT,
+      },
+      ...movements,
+    ]);
+    await lama.close();
+  }
+
+  it('mengembalikan jumlah yang dipindahkan ke siap jual dan mencatat mutasinya', async () => {
+    await buatDatabaseVersi13([]);
+
+    await db.open();
+
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 20, raw_qty: 30 });
+    expect(await db.stock_items.get('tepung')).toMatchObject({ current_qty: 5, raw_qty: 0 });
+
+    const movements = await db.stock_movements.where('stock_item_id').equals('ayam').toArray();
+    expect(movements).toHaveLength(4);
+    expect(movements.find((row) => row.stock_field === 'ready' && row.delta_qty === 20)).toMatchObject({
+      reason: 'adjustment',
+      note: 'Dikembalikan ke siap jual',
+    });
+    expect(movements.find((row) => row.stock_field === 'raw' && row.delta_qty === -20)).toMatchObject({
+      reason: 'adjustment',
+      note: 'Dikembalikan ke siap jual',
+    });
+
+    const queue = await db.sync_queue.toArray();
+    expect(queue.filter((item) => item.table_name === 'stock_items').map((item) => item.record_id)).toEqual(['ayam']);
+    expect(queue.filter((item) => item.table_name === 'stock_movements')).toHaveLength(2);
+  });
+
+  it('tidak mengembalikan lagi bila ada mutasi lain setelah perpindahan', async () => {
+    await buatDatabaseVersi13(
+      [
+        {
+          id: 'ready-lagi',
+          store_id: 'toko-1',
+          stock_item_id: 'ayam',
+          delta_qty: 20,
+          reason: 'production',
+          stock_field: 'ready',
+          note: 'Siap jual Potongan Ayam',
+          created_at: LATER,
+          updated_at: LATER,
+        },
+        {
+          id: 'raw-kurang',
+          store_id: 'toko-1',
+          stock_item_id: 'ayam',
+          delta_qty: -20,
+          reason: 'production',
+          stock_field: 'raw',
+          note: 'Siap jual Potongan Ayam',
+          created_at: LATER,
+          updated_at: LATER,
+        },
+      ],
+      // Mutasi produksi sesudah perpindahan sudah mengembalikan 20 ke siap jual.
+      { current_qty: 20, raw_qty: 30 },
+    );
+
+    await db.open();
+
+    expect(await db.stock_items.get('ayam')).toMatchObject({ current_qty: 20, raw_qty: 30 });
+    expect(await db.sync_queue.count()).toBe(0);
   });
 });
 

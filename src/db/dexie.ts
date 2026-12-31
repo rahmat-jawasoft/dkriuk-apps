@@ -37,56 +37,89 @@ async function enqueueInUpgrade(
   });
 }
 
-/** Pindahkan semua stok ayam siap jual ke stok mentah, catat mutasi, dan antrekan sync. */
-async function moveChickenReadyToRaw(tx: Transaction): Promise<void> {
-  const stocks = await tx.table<StockItem, string>('stock_items').toArray();
-  // Kemasan tidak ikut dipindahkan karena memakai current_qty sebagai stok kemasan.
-  const chickenReady = stocks.filter(
-    (stock) =>
-      usesRawReadyStock(stock) &&
-      stock.is_deleted !== true &&
-      stock.current_qty > 0,
-  );
+const MOVED_TO_RAW_NOTE = 'Dipindahkan ke stok mentah';
+const RESTORED_TO_READY_NOTE = 'Dikembalikan ke siap jual';
+
+/**
+ * Versi 11/12 pernah memindahkan stok siap jual ayam ke stok mentah saat upgrade.
+ * Pulihkan jumlahnya untuk perangkat yang terlanjur terdampak, tetapi hanya jika pasangan
+ * mutasi pemindahan itu adalah mutasi terakhir bahan tersebut (pengguna belum melakukan
+ * penyesuaian/produksi lain sesudahnya).
+ */
+async function restoreChickenReadyFromRaw(tx: Transaction): Promise<void> {
   const stockTable = tx.table<StockItem, string>('stock_items');
   const movementTable = tx.table<StockMovement, string>('stock_movements');
   const queueTable = tx.table<SyncQueueItem, number>('sync_queue');
 
-  for (const stock of chickenReady) {
+  const byStock = new Map<string, StockMovement[]>();
+  for (const movement of await movementTable.toArray()) {
+    const list = byStock.get(movement.stock_item_id) ?? [];
+    list.push(movement);
+    byStock.set(movement.stock_item_id, list);
+  }
+
+  for (const [stockItemId, movements] of byStock) {
+    const latestTime = Math.max(...movements.map((movement) => new Date(movement.created_at).getTime()));
+    const latest = movements.filter((movement) => new Date(movement.created_at).getTime() === latestTime);
+    if (latest.length !== 2) continue;
+
+    const readyOut = latest.find(
+      (movement) =>
+        movement.reason === 'adjustment' &&
+        movement.note === MOVED_TO_RAW_NOTE &&
+        movement.stock_field === 'ready' &&
+        movement.delta_qty < 0,
+    );
+    const rawIn = latest.find(
+      (movement) =>
+        movement.reason === 'adjustment' &&
+        movement.note === MOVED_TO_RAW_NOTE &&
+        movement.stock_field === 'raw' &&
+        movement.delta_qty > 0,
+    );
+    if (!readyOut || !rawIn) continue;
+    const movedQty = roundQty(Math.abs(readyOut.delta_qty));
+    if (movedQty <= 0 || Math.abs(roundQty(rawIn.delta_qty) - movedQty) > 1e-9) continue;
+
+    const stock = await stockTable.get(stockItemId);
+    if (!stock || stock.is_deleted === true || !usesRawReadyStock(stock)) continue;
+    const rawQty = roundQty(stock.raw_qty ?? 0);
+    if (rawQty + 1e-9 < movedQty) continue;
+
     const now = new Date().toISOString();
-    const movedQty = roundQty(stock.current_qty);
     const updated: StockItem = {
       ...stock,
-      current_qty: 0,
-      raw_qty: roundQty((stock.raw_qty ?? 0) + movedQty),
+      current_qty: roundQty(stock.current_qty + movedQty),
+      raw_qty: roundQty(rawQty - movedQty),
       updated_at: now,
     };
-    const readyMovement: StockMovement = {
-      id: crypto.randomUUID(),
-      store_id: stock.store_id,
-      stock_item_id: stock.id,
-      delta_qty: -movedQty,
-      reason: 'adjustment',
-      stock_field: 'ready',
-      note: 'Dipindahkan ke stok mentah',
-      created_at: now,
-      updated_at: now,
-    };
-    const rawMovement: StockMovement = {
+    const readyBack: StockMovement = {
       id: crypto.randomUUID(),
       store_id: stock.store_id,
       stock_item_id: stock.id,
       delta_qty: movedQty,
       reason: 'adjustment',
+      stock_field: 'ready',
+      note: RESTORED_TO_READY_NOTE,
+      created_at: now,
+      updated_at: now,
+    };
+    const rawBack: StockMovement = {
+      id: crypto.randomUUID(),
+      store_id: stock.store_id,
+      stock_item_id: stock.id,
+      delta_qty: -movedQty,
+      reason: 'adjustment',
       stock_field: 'raw',
-      note: 'Dipindahkan ke stok mentah',
+      note: RESTORED_TO_READY_NOTE,
       created_at: now,
       updated_at: now,
     };
     await stockTable.put(updated);
     await enqueueInUpgrade(queueTable, 'stock_items', updated);
-    await movementTable.bulkAdd([readyMovement, rawMovement]);
-    await enqueueInUpgrade(queueTable, 'stock_movements', readyMovement);
-    await enqueueInUpgrade(queueTable, 'stock_movements', rawMovement);
+    await movementTable.bulkAdd([readyBack, rawBack]);
+    await enqueueInUpgrade(queueTable, 'stock_movements', readyBack);
+    await enqueueInUpgrade(queueTable, 'stock_movements', rawBack);
   }
 }
 
@@ -221,11 +254,12 @@ export class AppDatabase extends Dexie {
         }
       });
     });
-    this.version(11).stores({}).upgrade(moveChickenReadyToRaw);
-    // Versi 11 hanya mengenali nama yang mengandung "ayam"; potongan seperti Dada di kategori
-    // Ayam Hot/Ayam Ori ikut dipindahkan di versi 12.
-    this.version(12).stores({}).upgrade(moveChickenReadyToRaw);
+    // Versi 11 dan 12 dulu memindahkan stok siap jual ayam ke stok mentah. Itu dihentikan;
+    // perangkat yang terlanjur terdampak dipulihkan oleh upgrade versi 14.
+    this.version(11).stores({});
+    this.version(12).stores({});
     this.version(13).stores({}).upgrade(mergeNonChickenStockToReady);
+    this.version(14).stores({}).upgrade(restoreChickenReadyFromRaw);
   }
 }
 
