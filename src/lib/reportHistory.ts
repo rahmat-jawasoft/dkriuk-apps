@@ -1,4 +1,5 @@
 import type { Order } from '../types/models';
+import { getEffectivePaymentMethod } from './calculations';
 import { CHANNEL_LABELS, PAYMENT_METHOD_LABELS } from './format';
 
 export type HistoryStatusFilter = 'all' | 'completed' | 'voided';
@@ -22,7 +23,7 @@ export function filterAndSortOrders(orders: readonly Order[], query: HistoryQuer
       order.cashier_name,
       order.void_reason ?? '',
       CHANNEL_LABELS[order.channel],
-      PAYMENT_METHOD_LABELS[order.payment_method],
+      PAYMENT_METHOD_LABELS[getEffectivePaymentMethod(order)],
       ...order.items.flatMap((item) => [
         item.name,
         item.category_name ?? '',

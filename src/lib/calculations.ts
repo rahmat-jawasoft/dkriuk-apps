@@ -24,6 +24,16 @@ export function isOjolChannel(channel: OrderChannel): channel is OjolChannel {
   return OJOL_CHANNELS.includes(channel);
 }
 
+/**
+ * Metode bayar efektif untuk laporan: pesanan dari saluran ojol (termasuk ShopeeFood)
+ * selalu dihitung sebagai pendapatan ojol, bukan uang tunai, meskipun kasir memilih Tunai.
+ */
+export function getEffectivePaymentMethod(
+  order: Pick<Order, 'channel' | 'payment_method'>,
+): PaymentMethod {
+  return isOjolChannel(order.channel) ? 'ojol' : order.payment_method;
+}
+
 /** Rumus 1: kunci unik item keranjang. */
 export function buildCartKey(
   menuItemId: string,
@@ -222,12 +232,20 @@ export interface DrawerCashSummary {
 /** Rumus 8: uang tunai yang seharusnya ada di laci untuk satu shift. */
 export function calculateExpectedDrawerCash(
   shift: Pick<Shift, 'id' | 'opening_cash'>,
-  orders: readonly Pick<Order, 'shift_id' | 'payment_method' | 'status' | 'total_revenue'>[],
+  orders: readonly (Pick<Order, 'shift_id' | 'payment_method' | 'status' | 'total_revenue'> & {
+    channel?: OrderChannel;
+  })[],
   expenses: readonly Pick<Expense, 'shift_id' | 'paid_from_drawer' | 'amount'>[],
 ): DrawerCashSummary {
   let penjualanTunai = 0;
   for (const order of orders) {
-    if (order.shift_id === shift.id && order.payment_method === 'cash' && order.status === 'completed') {
+    const isOjolOrder = order.channel !== undefined && isOjolChannel(order.channel);
+    if (
+      order.shift_id === shift.id &&
+      order.payment_method === 'cash' &&
+      !isOjolOrder &&
+      order.status === 'completed'
+    ) {
       penjualanTunai += order.total_revenue;
     }
   }
@@ -284,8 +302,9 @@ export function summarizeSales(
       continue;
     }
     breakdown.completedCount += 1;
-    breakdown.byPaymentMethod[order.payment_method].count += 1;
-    breakdown.byPaymentMethod[order.payment_method].total += order.total_revenue;
+    const method = getEffectivePaymentMethod(order);
+    breakdown.byPaymentMethod[method].count += 1;
+    breakdown.byPaymentMethod[method].total += order.total_revenue;
     breakdown.byChannel[order.channel].count += 1;
     breakdown.byChannel[order.channel].total += order.total_revenue;
   }

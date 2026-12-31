@@ -1,3 +1,4 @@
+import { getEffectivePaymentMethod } from '../lib/calculations';
 import { CHANNEL_LABELS, formatRupiah, formatTanggal, PAYMENT_METHOD_LABELS } from '../lib/format';
 import type { Order } from '../types/models';
 
@@ -38,8 +39,8 @@ export function OrderCard({ order, onVoid, onShowReceipt }: OrderCardProps) {
         </p>
       </div>
       <p className="mt-0.5 text-xs text-muted">
-        {formatTanggal(order.created_at)} • {CHANNEL_LABELS[order.channel]} • {PAYMENT_METHOD_LABELS[order.payment_method]} •{' '}
-        {order.cashier_name}
+        {formatTanggal(order.created_at)} • {CHANNEL_LABELS[order.channel]} •{' '}
+        {PAYMENT_METHOD_LABELS[getEffectivePaymentMethod(order)]} • {order.cashier_name}
       </p>
       <p className="mt-1 line-clamp-2 text-sm break-words text-ink-soft">{describeItems(order)}</p>
       {isVoided && order.void_reason && <p className="mt-1 text-sm break-words text-danger">Alasan: {order.void_reason}</p>}

@@ -204,4 +204,30 @@ describe('buildReportCsv', () => {
     expect(reportFileName(range)).toBe('laporan-kiosku-261201-261204.csv');
     expect(reportFileName(getCustomRange(new Date(2026, 11, 4), new Date(2026, 11, 4)))).toBe('laporan-kiosku-261204.csv');
   });
+
+  it('pesanan ShopeeFood masuk ojol dan saluran ShopeeFood, bukan tunai', () => {
+    const shopeeOrder = order({
+      id: 'o-shopee',
+      order_number: 'AG-261204-004',
+      channel: 'shopeefood',
+      payment_method: 'cash',
+      total_revenue: 30000,
+      cashier_name: 'Rina',
+    });
+    const shopeeLines = buildReportCsv({
+      storeName: 'Dkriuk',
+      range,
+      summary: calculateFinanceSummary([shopeeOrder], []),
+      breakdown: summarizeSales([shopeeOrder]),
+      orders: [shopeeOrder],
+      expenses: [],
+    }).split('\r\n');
+
+    expect(shopeeLines).toContain('Tunai,0,0');
+    expect(shopeeLines).toContain('Ojol,1,30000');
+    expect(shopeeLines).toContain('ShopeeFood,1,30000');
+    expect(shopeeLines).toContain(
+      'AG-261204-004,2026-12-04 10:00,ShopeeFood,Ojol,Selesai,Rina,,30000,0,0,0,0,',
+    );
+  });
 });

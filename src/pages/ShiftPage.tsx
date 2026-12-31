@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast';
 import { useSession } from '../context/SessionContext';
 import { ActionError, closeShift, getOpenShift, openShift } from '../db/actions';
 import { db } from '../db/dexie';
-import { calculateCashDiff, calculateExpectedDrawerCash } from '../lib/calculations';
+import { calculateCashDiff, calculateExpectedDrawerCash, getEffectivePaymentMethod } from '../lib/calculations';
 import { formatRupiah, formatTanggal } from '../lib/format';
 import type { Expense, Order, Shift } from '../types/models';
 
@@ -265,8 +265,9 @@ function OpenShiftView({ shift }: { shift: Shift }) {
   let penjualanOjol = 0;
   for (const order of orders) {
     if (order.status !== 'completed') continue;
-    if (order.payment_method === 'qris') penjualanQris += order.total_revenue;
-    if (order.payment_method === 'ojol') penjualanOjol += order.total_revenue;
+    const method = getEffectivePaymentMethod(order);
+    if (method === 'qris') penjualanQris += order.total_revenue;
+    if (method === 'ojol') penjualanOjol += order.total_revenue;
   }
 
   return (

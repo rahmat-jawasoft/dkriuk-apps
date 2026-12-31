@@ -225,10 +225,11 @@ describe('calculateExpectedDrawerCash', () => {
 
   it('200.000 + tunai 30.000 - belanja laci 50.000 = 180.000', () => {
     const orders = [
-      { shift_id: 'shift-1', payment_method: 'cash', status: 'completed', total_revenue: 30000 },
-      { shift_id: 'shift-1', payment_method: 'qris', status: 'completed', total_revenue: 25000 },
-      { shift_id: 'shift-1', payment_method: 'cash', status: 'voided', total_revenue: 99000 },
-      { shift_id: 'shift-lain', payment_method: 'cash', status: 'completed', total_revenue: 77000 },
+      { shift_id: 'shift-1', channel: 'takeaway', payment_method: 'cash', status: 'completed', total_revenue: 30000 },
+      { shift_id: 'shift-1', channel: 'takeaway', payment_method: 'qris', status: 'completed', total_revenue: 25000 },
+      { shift_id: 'shift-1', channel: 'takeaway', payment_method: 'cash', status: 'voided', total_revenue: 99000 },
+      { shift_id: 'shift-1', channel: 'shopeefood', payment_method: 'cash', status: 'completed', total_revenue: 45000 },
+      { shift_id: 'shift-lain', channel: 'takeaway', payment_method: 'cash', status: 'completed', total_revenue: 77000 },
     ] as const;
     const expenses = [
       { shift_id: 'shift-1', paid_from_drawer: true, amount: 50000 },
@@ -312,6 +313,17 @@ describe('summarizeSales', () => {
     const breakdown = summarizeSales([]);
     expect(breakdown.completedCount).toBe(0);
     expect(breakdown.byPaymentMethod.cash).toEqual({ count: 0, total: 0 });
+  });
+
+  it('pendapatan ShopeeFood tidak ikut masuk ke tunai walau kasir memilih tunai', () => {
+    const breakdown = summarizeSales([
+      { status: 'completed', payment_method: 'cash', channel: 'takeaway', total_revenue: 20000 },
+      { status: 'completed', payment_method: 'cash', channel: 'shopeefood', total_revenue: 30000 },
+    ]);
+
+    expect(breakdown.byPaymentMethod.cash).toEqual({ count: 1, total: 20000 });
+    expect(breakdown.byPaymentMethod.ojol).toEqual({ count: 1, total: 30000 });
+    expect(breakdown.byChannel.shopeefood).toEqual({ count: 1, total: 30000 });
   });
 });
 

@@ -1,5 +1,5 @@
 import type { Expense, ExpenseCategory, Order } from '../types/models';
-import type { FinanceSummary, SalesBreakdown } from './calculations';
+import { getEffectivePaymentMethod, type FinanceSummary, type SalesBreakdown } from './calculations';
 import { CHANNEL_LABELS, localDateKey, PAYMENT_METHOD_LABELS, toDateInput, type DateRange } from './format';
 
 export type CsvCell = string | number;
@@ -113,7 +113,7 @@ export function buildReportCsv({ storeName, range, summary, breakdown, orders, e
       order.order_number,
       toLocalDateTime(order.created_at),
       CHANNEL_LABELS[order.channel],
-      PAYMENT_METHOD_LABELS[order.payment_method],
+      PAYMENT_METHOD_LABELS[getEffectivePaymentMethod(order)],
       order.status === 'voided' ? 'Dibatalkan' : 'Selesai',
       order.cashier_name,
       describeItems(order),

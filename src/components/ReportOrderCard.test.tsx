@@ -90,4 +90,18 @@ describe('OrderCard ringkas', () => {
     expect(html).not.toContain('>Batalkan<');
     expect(html).not.toContain('Batalkan pesanan');
   });
+
+  it('pesanan ShopeeFood ditampilkan sebagai Ojol, bukan Tunai', () => {
+    const html = renderToStaticMarkup(
+      <OrderCard
+        order={order({ channel: 'shopeefood', payment_method: 'cash' })}
+        onVoid={() => {}}
+        onShowReceipt={() => {}}
+      />,
+    );
+
+    expect(html).toContain('ShopeeFood');
+    expect(html).toContain('Ojol');
+    expect(html).not.toContain('Tunai');
+  });
 });
