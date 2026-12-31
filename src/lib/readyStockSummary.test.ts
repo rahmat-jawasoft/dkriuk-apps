@@ -57,7 +57,7 @@ describe('ringkasan siap jual di layar Kasir', () => {
     });
   });
 
-  it('menjumlahkan perpindahan dari stok mentah ke siap jual hari ini saja', () => {
+  it('menjumlahkan perubahan bersih siap jual hari ini, termasuk penjualan', () => {
     const items = [
       stok('dada', 'Dada Ori', { category_name: 'Ayam Ori', current_qty: 15 }),
       stok('tepung', 'Tepung Bumbu', { category_name: 'Bumbu', unit: 'kg', current_qty: 3 }),
@@ -71,7 +71,6 @@ describe('ringkasan siap jual di layar Kasir', () => {
       mutasi('void', 1, '2026-12-31T09:00:00+07:00', { reason: 'void_restore' }),
       mutasi('non-ayam', 1, '2026-12-31T09:00:00+07:00', { stock_item_id: 'tepung' }),
       mutasi('tidak-dikenal', 2, '2026-12-31T09:00:00+07:00', { stock_item_id: 'hilang' }),
-      mutasi('restock-siap', 3, '2026-12-31T09:00:00+07:00', { reason: 'restock' }),
       mutasi('dikembalikan', -2, '2026-12-31T09:00:00+07:00', { reason: 'adjustment' }),
       mutasi('pulih-upgrade', 5, '2026-12-31T09:00:00+07:00', {
         reason: 'adjustment',
@@ -81,7 +80,7 @@ describe('ringkasan siap jual di layar Kasir', () => {
 
     expect(summarizeReadyStock(items, movements, NOW)).toEqual({
       readyTotals: [{ unit: 'potong', qty: 15 }],
-      movedTotals: [{ unit: 'potong', qty: 10 }],
+      movedTotals: [{ unit: 'potong', qty: 11 }],
     });
   });
 
