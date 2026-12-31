@@ -60,6 +60,32 @@ describe('crosscheck pesanan sebelum pembayaran', () => {
     expect(html).toContain('Ubah Pesanan');
   });
 
+  it('tombol lanjut bayar nonaktif sampai kasir mencentang pesanan sudah sesuai', () => {
+    const html = renderToStaticMarkup(
+      <OrderCrosscheckModal
+        {...props}
+        lines={[
+          {
+            id: 'a',
+            categoryName: 'Ayam Satuan',
+            menuName: 'Ayam Goreng',
+            variantName: null,
+            sambalOption: null,
+            note: '',
+            qty: 2,
+            unitPrice: 25000,
+            subtotal: 50000,
+          },
+        ]}
+      />,
+    );
+
+    expect(html).toContain('Pesanan sudah sesuai semua');
+    expect(html).toContain('type="checkbox"');
+    expect(html).not.toMatch(/type="checkbox"[^>]*checked/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[\s\S]*?Sesuai, Lanjut Bayar/);
+  });
+
   it('tidak menampilkan label catatan bila catatan kosong', () => {
     const html = renderToStaticMarkup(
       <OrderCrosscheckModal

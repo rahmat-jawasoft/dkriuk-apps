@@ -1,4 +1,5 @@
 import { ArrowRight, ClipboardCheck, Pencil } from 'lucide-react';
+import { useState } from 'react';
 import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
 import type { OrderChannel } from '../types/models';
 import { Sheet } from './Sheet';
@@ -37,6 +38,8 @@ export function OrderCrosscheckModal({
   onEdit,
   onClose,
 }: OrderCrosscheckModalProps) {
+  const [isConfirmed, setIsConfirmed] = useState(false);
+
   return (
     <Sheet
       title={
@@ -93,10 +96,26 @@ export function OrderCrosscheckModal({
         <span className="text-xl font-bold tabular-nums">{formatRupiah(total)}</span>
       </div>
 
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 transition-colors duration-150 hover:bg-surface-muted">
+        <input
+          type="checkbox"
+          checked={isConfirmed}
+          onChange={(event) => setIsConfirmed(event.target.checked)}
+          className="mt-0.5 h-6 w-6 shrink-0 accent-brand"
+        />
+        <span className="min-w-0">
+          <span className="block font-semibold">Pesanan sudah sesuai semua</span>
+          <span className="block text-sm text-muted">
+            Centang dulu sebelum lanjut ke pembayaran.
+          </span>
+        </span>
+      </label>
+
       <button
         type="button"
         onClick={onProceed}
-        className="btn btn-primary mt-4 w-full min-h-12"
+        disabled={!isConfirmed}
+        className="btn btn-primary mt-3 w-full min-h-12"
       >
         Sesuai, Lanjut Bayar
         <ArrowRight size={18} aria-hidden="true" />
