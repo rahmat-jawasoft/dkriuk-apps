@@ -11,7 +11,10 @@ export interface UnitTotal {
 export interface ReadyStockSummary {
   /** Sisa stok siap jual semua bahan ayam saat ini, dikelompokkan per satuan. */
   readyTotals: UnitTotal[];
-  /** Total yang hari ini dipindahkan dari stok mentah ke siap jual, dikelompokkan per satuan. */
+  /**
+   * Akumulasi bersih siap jual hari ini (penandaan dari stok mentah dan penyesuaian,
+   * tanpa penjualan/pengembalian penjualan), dikelompokkan per satuan.
+   */
   movedTotals: UnitTotal[];
 }
 
@@ -32,7 +35,8 @@ export function formatUnitTotals(totals: readonly UnitTotal[]): string {
 
 /**
  * Ringkasan stok siap jual untuk layar Kasir: sisa siap jual semua bahan ayam saat ini,
- * dan total yang hari ini ditandai siap jual dari stok mentah (mutasi production siap jual positif).
+ * dan akumulasi bersih siap jual hari ini. Penandaan siap jual menambah, pengembalian ke
+ * stok mentah/penyesuaian mengurangi; mutasi penjualan tidak dihitung di akumulasi.
  */
 export function summarizeReadyStock(
   stockItems: readonly StockItem[],
@@ -53,7 +57,13 @@ export function summarizeReadyStock(
   const startTime = start.getTime();
   const endTime = end.getTime();
   for (const movement of movements) {
-    if (movement.reason !== 'production' || movement.stock_field !== 'ready' || movement.delta_qty <= 0) continue;
+    if (
+      movement.stock_field !== 'ready' ||
+      movement.reason === 'sale' ||
+      movement.reason === 'void_restore'
+    ) {
+      continue;
+    }
     const unit = unitByStockId.get(movement.stock_item_id);
     if (unit === undefined) continue;
     const time = new Date(movement.created_at).getTime();
