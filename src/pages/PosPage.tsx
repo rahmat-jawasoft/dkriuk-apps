@@ -5,6 +5,7 @@ import { CheckoutModal, type PackagingSelection } from '../components/CheckoutMo
 import { EmptyState } from '../components/EmptyState';
 import { OrderCrosscheckModal } from '../components/OrderCrosscheckModal';
 import { OrderDraftListModal, type OrderDraftView } from '../components/OrderDraftListModal';
+import { ReadyStockSummaryCard } from '../components/ReadyStockSummaryCard';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
@@ -31,8 +32,18 @@ import {
   isOjolChannel,
   sumIngredientUsage,
 } from '../lib/calculations';
-import { CHANNEL_LABELS, formatRupiah } from '../lib/format';
-import type { Category, MenuItem, Order, OrderChannel, OrderDraft, PaymentMethod, StockItem } from '../types/models';
+import { CHANNEL_LABELS, formatRupiah, getReportRange } from '../lib/format';
+import { summarizeReadyStock } from '../lib/readyStockSummary';
+import type {
+  Category,
+  MenuItem,
+  Order,
+  OrderChannel,
+  OrderDraft,
+  PaymentMethod,
+  StockItem,
+  StockMovement,
+} from '../types/models';
 
 // Saluran yang disembunyikan (Makan Sini, GoFood, GrabFood) tetap dikenali di data lama dan laporan.
 const CHANNELS: OrderChannel[] = ['takeaway', 'shopeefood'];
@@ -42,6 +53,7 @@ const NO_CATEGORIES: Category[] = [];
 const NO_MENUS: MenuItem[] = [];
 const NO_STOCK: StockItem[] = [];
 const NO_DRAFTS: OrderDraft[] = [];
+const NO_MOVEMENTS: StockMovement[] = [];
 
 const ORDER_ERROR_MESSAGES: Partial<Record<ActionErrorCode, string>> = {
   SHIFT_BELUM_DIBUKA: 'Kasir belum dibuka. Buka kasir dulu.',
@@ -328,6 +340,30 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     NO_STOCK,
   );
   const drafts = useLiveQuery(() => listOrderDrafts(store.id), [store.id], NO_DRAFTS);
+  const readyMovementsToday = useLiveQuery(
+    async () => {
+      const { start, end } = getReportRange('today', new Date());
+      const startTime = start.getTime();
+      const endTime = end.getTime();
+      return db.stock_movements
+        .where('store_id')
+        .equals(store.id)
+        .filter((movement) => {
+          if (movement.reason !== 'production' || movement.stock_field !== 'ready' || movement.delta_qty <= 0) {
+            return false;
+          }
+          const time = new Date(movement.created_at).getTime();
+          return time >= startTime && time <= endTime;
+        })
+        .toArray();
+    },
+    [store.id],
+    NO_MOVEMENTS,
+  );
+  const readySummary = useMemo(
+    () => summarizeReadyStock(stockItems, readyMovementsToday, new Date()),
+    [stockItems, readyMovementsToday],
+  );
 
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   const menuById = useMemo(() => new Map(menus.map((menu) => [menu.id, menu])), [menus]);
@@ -602,6 +638,8 @@ export function PosPage({ onGoToShift }: PosPageProps) {
       </div>
 
       <WelcomeChecklist />
+
+      <ReadyStockSummaryCard summary={readySummary} />
 
       {openShift === null && (
         <div className="alert alert-warning mb-4 p-4">
