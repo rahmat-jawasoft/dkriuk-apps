@@ -369,6 +369,13 @@ export function PosPage({ onGoToShift }: PosPageProps) {
     [stockItems, readyMovementsToday],
   );
 
+  const activeCategories = useMemo(
+    () =>
+      categories
+        .filter((category) => category.is_active)
+        .sort((a, b) => a.name.localeCompare(b.name, 'id')),
+    [categories],
+  );
   const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   const menuById = useMemo(() => new Map(menus.map((menu) => [menu.id, menu])), [menus]);
   const stockById = useMemo(() => new Map(stockItems.map((stock) => [stock.id, stock])), [stockItems]);
@@ -703,7 +710,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
 
       <p className="section-label mt-4">Kategori Menu</p>
       <div role="tablist" aria-label="Kategori menu" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
-        {[{ id: ALL_CATEGORIES, name: 'Semua' }, ...categories.filter((category) => category.is_active)].map((category) => {
+        {[{ id: ALL_CATEGORIES, name: 'Semua' }, ...activeCategories].map((category) => {
           const isSelected = category.id === categoryId;
           return (
             <button
