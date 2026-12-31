@@ -349,11 +349,7 @@ export function PosPage({ onGoToShift }: PosPageProps) {
         .where('store_id')
         .equals(store.id)
         .filter((movement) => {
-          if (
-            movement.stock_field !== 'ready' ||
-            movement.reason === 'sale' ||
-            movement.reason === 'void_restore'
-          ) {
+          if (movement.reason !== 'production' || movement.stock_field !== 'ready' || movement.delta_qty <= 0) {
             return false;
           }
           const time = new Date(movement.created_at).getTime();

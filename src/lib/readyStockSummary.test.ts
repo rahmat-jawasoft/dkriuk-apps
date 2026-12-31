@@ -71,12 +71,17 @@ describe('ringkasan siap jual di layar Kasir', () => {
       mutasi('void', 1, '2026-12-31T09:00:00+07:00', { reason: 'void_restore' }),
       mutasi('non-ayam', 1, '2026-12-31T09:00:00+07:00', { stock_item_id: 'tepung' }),
       mutasi('tidak-dikenal', 2, '2026-12-31T09:00:00+07:00', { stock_item_id: 'hilang' }),
+      mutasi('restock-siap', 3, '2026-12-31T09:00:00+07:00', { reason: 'restock' }),
       mutasi('dikembalikan', -2, '2026-12-31T09:00:00+07:00', { reason: 'adjustment' }),
+      mutasi('pulih-upgrade', 5, '2026-12-31T09:00:00+07:00', {
+        reason: 'adjustment',
+        note: 'Dikembalikan ke siap jual',
+      }),
     ];
 
     expect(summarizeReadyStock(items, movements, NOW)).toEqual({
       readyTotals: [{ unit: 'potong', qty: 15 }],
-      movedTotals: [{ unit: 'potong', qty: 8 }],
+      movedTotals: [{ unit: 'potong', qty: 10 }],
     });
   });
 
